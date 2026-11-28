@@ -46,7 +46,7 @@ Ao final, o aluno consegue:
 - [ ] `make reset && make lab1` — a aula 1 fica `READY` em cerca de um minuto.
 - [ ] `make demo` — espectadores simulados: o Grafana fica com dados em todos os painéis.
 - [ ] `make idp` — Keycloak em http://localhost:8088 (`admin` / `admin`; alunas `ana` / `ana` e `bia` / `bia`).
-- [ ] Abas abertas: slides · laboratório (http://localhost:8090) · simulador · Grafana (http://localhost:3000, últimos 15 min) · Keycloak · terminal.
+- [ ] Abas abertas: slides · laboratório (http://localhost:8090) · simulador · Grafana (http://localhost:3000, ou a porta de `GRAFANA_PORT` no `.env`; últimos 15 min) · Keycloak · terminal.
 - [ ] Enviar aos alunos o link do simulador. Quem quiser roda `make lab1` em casa.
 
 De outra máquina da rede, troque `localhost` pelo IP da máquina que roda o lab (`make urls` mostra).

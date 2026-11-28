@@ -7,7 +7,7 @@ Material da segunda aula: uma plataforma de cursos que recebe um vídeo de 2 GB,
 | Arquivo | O que é |
 |---|---|
 | [ROTEIRO.md](ROTEIRO.md) | Roteiro da aula, minuto a minuto, com as contas e os trade-offs |
-| [Slides](https://claude.ai/artifact/QAr7QdoMGERjC4fAhD85vh) | A apresentação da aula, 18 slides com notas do apresentador (link privado até ser compartilhado) |
+| [Slides](https://claude.ai/artifact/QAr7QdoMGERjC4fAhD85vh) | A apresentação da aula, 30 slides com notas do apresentador (link privado até ser compartilhado) |
 | [Simulador](https://claude.ai/artifact/WGTk98ysi2mErPrT2vioUJ) | Os experimentos no navegador, com o tempo acelerado e sem instalar nada (também em `ui/html/simulador.html`) |
 | `videos/` | Clipes de cada experimento gravados no laboratório, para mostrar sem esperar |
 | [LABS.md](LABS.md) | Os seis laboratórios e os dois casos de investigação, passo a passo |
