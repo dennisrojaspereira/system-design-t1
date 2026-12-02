@@ -55,10 +55,11 @@ De outra máquina da rede, troque `localhost` pelo IP da máquina que roda o lab
 
 | Horário | Quadro | Min | Slides | Mostrar | No Grafana |
 |---|---|---|---|---|---|
-| 19:00 | Abertura · Síncrono × assíncrono | 2 | 2 | — | — |
-| 19:02 | 00A · Conta própria ou IdP? | 4 | 3, 4, 6 | lab: **Entrar com Keycloak** (ou clipe) | Logins no IdP |
-| 19:06 | 00B · Matrícula e policy no OPA (+ 00C em uma pergunta) | 3 | 5 | lab: play como bia → 403 | Play autorizado × negado · Decisões do OPA |
-| 19:09 | 01 · Plataforma e SLOs | 8 | 7, 8 | — | Visão geral (linha dos SLOs) |
+| 19:00 | Capa · requisitos e limites | 1 | 1 | — | — |
+| 19:01 | Abertura · Síncrono × assíncrono | 2 | 2 | — | — |
+| 19:03 | 00A · Conta própria ou IdP? | 4 | 3, 4, 6 | lab: **Entrar com Keycloak** (ou clipe) | Logins no IdP |
+| 19:07 | 00B · Matrícula e policy no OPA (+ 00C em uma pergunta) | 3 | 5 | lab: play como bia → 403 | Play autorizado × negado · Decisões do OPA |
+| 19:10 | 01 · Plataforma e SLOs | 7 | 7, 8 | — | Visão geral (linha dos SLOs) |
 | 19:17 | 02 · Arquitetura e caminho dos dados | 6 | 9, 10, 13 | aba **Arquitetura**: ver evoluir (ou clipe) | — |
 | 19:23 | 03 · Catálogo, busca e publicação | 6 | 11, 12 | lab: buscar `índices` | API por rota |
 | 19:29 | 04 · Upload direto e retomável | 8 | 14, 15 | **clipe** · simulador *Upload* | Uploads |
@@ -80,14 +81,37 @@ Se o tempo apertar: corte o quadro 09 e o caso A do incidente (o quadro 11 já m
 
 ---
 
-## 19:00 — Abertura · Síncrono × assíncrono (2 min)
+## 19:00 — Capa: requisitos e limites (1 min)
+
+O slide 1 já abre com o contrato da noite, em três colunas. Leia as colunas em voz alta, sem explicar: cada item volta depois com um lab e um gráfico.
+
+| Coluna | Itens | Onde é verificado |
+|---|---|---|
+| **Requisitos funcionais** | Professora envia vídeo de até 2 GB e publica | Upload retomável (Lab 1), fila e workers (Lab 2) |
+| | Aluno busca cursos e aulas | Catálogo e busca (slide 12) |
+| | Aluno assiste, com qualidade adaptativa | HLS e ABR (Lab 3) |
+| | Retoma de onde parou, em outro aparelho | Progresso (Lab 5) |
+| | Só assiste quem tem matrícula (login por IdP) | Login e policy (Lab 0) |
+| **Requisitos não funcionais** | Primeiro quadro p95 < 2,5 s por região | Grafana: *Primeiro quadro p95* · CDN (Lab 4) |
+| | Publicação p95 < 15 min (vídeo de até 30 min) | Grafana: *Publicação p95* · fila (Lab 2) |
+| | 10 mil alunos simultâneos (≈ 30 Gb/s) | A conta do slide 8 · borda (Lab 4) |
+| | Upload retomável; nada publicado pela metade | Lab 1 e validação do pacote (Lab 6) |
+| | Acesso ao vídeo assinado e de curta duração | Cookie assinado na borda (Lab 4) |
+| **O que não atenderemos** | Transmissão ao vivo · DRM · legendas, dublagem e transcrição · recomendação, pagamento e certificado · failover entre regiões | Ficam de fora de propósito (veja abaixo) |
+
+- **Diga o porquê de cada limite**, em uma frase, para ninguém achar que foi esquecimento: ao vivo muda a arquitetura (a lista de segmentos cresce no tempo); DRM exige licenças e players específicos; legendas e recomendação são serviços ao lado; pagamento é outro domínio; failover entre regiões aparece só como aprofundamento (slide 36), não é construído no lab.
+- **Uma pergunta para a turma:** "Algum requisito aqui é, na verdade, dois?" Resposta esperada: *Primeiro quadro* depende de região e de rede; *Só assiste quem tem matrícula* mistura autenticação e autorização (é o gancho do 00A).
+- Os números não têm meta de disponibilidade (como 99,9%) porque o material não define nenhuma. Se a turma perguntar, diga que seria o próximo requisito a negociar e que ele decide se vale uma segunda origem.
+- Os 1 min saem do bloco 01: os SLOs já foram apresentados aqui.
+
+## 19:01 — Abertura · Síncrono × assíncrono (2 min)
 
 - Gancho (slide 2): em vez de uma aula, chega um filme de 4 horas. Quem fica esperando o processamento?
 - A conta: aula de 30 min = 8 min de encode por slot; o filme tem 8× isso, 64 min. O trabalho é o mesmo nos dois modos.
 - Síncrono: requisição aberta por 64 min; simples, mas uma queda no minuto 63 recomeça do zero. Assíncrono: `202` em menos de 1 s, job na fila, lançamento depois; o preço é fila, estados e repetição segura.
 - Máquina ligada: síncrono dimensiona pelo pico (3,6 jobs/min × 8 min = 29 slots); com fila basta a média (12 slots). Os 2 min saem da folga do fim.
 
-## 19:02 — 00A · Conta própria ou IdP? (4 min)
+## 19:03 — 00A · Conta própria ou IdP? (4 min)
 
 - Pergunta do quadro: "A Ana entra pela primeira vez. Onde criamos a conta e quem verifica que ela é mesmo a Ana?"
 - Duas perguntas diferentes (slide 3): **autenticação** — é quem diz ser? — e **autorização** — o que pode fazer aqui? Só a segunda é nossa.
@@ -96,7 +120,7 @@ Se o tempo apertar: corte o quadro 09 e o caso A do incidente (o quadro 11 já m
 - Okta, Auth0, Cognito e Entra ID são o mesmo papel como serviço. Keycloak é o aberto, e é o que dá para subir do zero numa aula.
 - Detalhe técnico para quem perguntar: OIDC Authorization Code + PKCE; a API valida o JWT com a chave pública do IdP (JWKS), sem segredo compartilhado. Vincule `(iss, sub)` ao `user_id` da plataforma.
 
-## 19:06 — 00B · Matrícula e policy no OPA (3 min)
+## 19:07 — 00B · Matrícula e policy no OPA (3 min)
 
 - Votação: Ana logada e matriculada → ? Bia logada e sem matrícula → ?
 - A policy tem três linhas e nega por padrão (slide 5). A API monta o `input` com fatos verificados; o OPA decide; a API aplica.
@@ -104,10 +128,10 @@ Se o tempo apertar: corte o quadro 09 e o caso A do incidente (o quadro 11 já m
 - Pergunta que cobre o 00C: "O serviço de autorização caiu. A API libera ou nega?" Negar. Se sobrar um minuto: `docker compose stop opa`, play → negado; `docker compose start opa`.
 - O resto do 00C (regra no serviço × OPA remoto × OPA local) fica nos três cliques do slide 5 ou nos extras.
 
-## 19:09 — 01 · Plataforma e SLOs (8 min)
+## 19:10 — 01 · Plataforma e SLOs (7 min)
 
 - Gancho: 10 mil alunos dão play às 20h, e uma professora envia 2 GB.
-- Quatro jornadas (slide 7): Publicar, Encontrar, Assistir, Retomar. **SLOs:** play p95 < 2,5 s; publicação p95 < 15 min.
+- Quatro jornadas (slide 7): Publicar, Encontrar, Assistir, Retomar. São os requisitos funcionais da capa, agora como verbos. **SLOs:** play p95 < 2,5 s; publicação p95 < 15 min (já apareceram na capa; aqui viram a meta do dashboard).
 - Três contas (slide 8): 30 Gb/s na borda · 12 slots de encode · 333 escritas/s. Três gargalos, três unidades.
 - No Grafana, a primeira linha do dashboard são esses SLOs, ao vivo com o `make demo`.
 
