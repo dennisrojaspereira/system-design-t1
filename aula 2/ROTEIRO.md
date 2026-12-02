@@ -63,17 +63,17 @@ De outra máquina da rede, troque `localhost` pelo IP da máquina que roda o lab
 | 19:27 | 04 · Upload direto e retomável | 8 | 13, 14 | **clipe** · simulador *Upload* | Uploads |
 | 19:35 | 05 · Processamento assíncrono | 8 | 15, 16, 17 | **clipe** · `make burst N=18` | Fila por estado · Idade do mais antigo |
 | 19:43 | 06 · Disputa de workers | 5 | 15 | **simulador** *Fila*: matar e pausar worker | Tentativas (lost_lease) |
-| 19:48 | 07 · HLS e bitrate adaptativo | 5 | 18 | lab: abrir `master.m3u8` | — |
-| 19:53 | 08 · Você é o player | 5 | 19 | atividade no quadro | — |
+| 19:48 | 07 · HLS e bitrate adaptativo | 5 | 21 | lab: abrir `master.m3u8` | — |
+| 19:53 | 08 · Você é o player | 5 | 24 | atividade no quadro | — |
 | 19:58 | 09 · Onde dá para trocar de qualidade? | 4 | — | atividade no quadro | — |
-| 20:02 | 10 · O jogo das oito fichas | 7 | 19, 20 | fichas + **clipe duplo** (ou lab, é rápido) | Bitrate · Travamentos |
+| 20:02 | 10 · O jogo das oito fichas | 7 | 24, 25 | fichas + **clipe duplo** (ou lab, é rápido) | Bitrate · Travamentos |
 | 20:09 | **Pausa** | 7 | | | |
-| 20:16 | 11 · CDN, cache e acesso privado | 8 | 21, 22, 23 | **clipe** · simulador *CDN*: trocar a chave | Hit ratio · Borda × origem |
-| 20:24 | 12 · Abra o waterfall do play | 7 | 23 | lab: DevTools + tabela de requisições | TTFB HIT × MISS |
-| 20:31 | 13 · Progresso e retomada | 6 | 24 | — | Checkpoints por segundo |
-| 20:37 | 14 · Qual checkpoint vence? | 5 | 25 | **clipe** · simulador *Dois dispositivos* | Checkpoints (stale) |
-| 20:42 | 15 · Incidente final | 10 | 26, 27 | `make caso-a` e `make caso-b` | o painel que o grupo escolher |
-| 20:52 | 16 · Debrief | 6 | 28 | gabarito no fim do [LABS.md](LABS.md) | — |
+| 20:16 | 11 · CDN, cache e acesso privado | 8 | 26, 27, 28 | **clipe** · simulador *CDN*: trocar a chave | Hit ratio · Borda × origem |
+| 20:24 | 12 · Abra o waterfall do play | 7 | 28 | lab: DevTools + tabela de requisições | TTFB HIT × MISS |
+| 20:31 | 13 · Progresso e retomada | 6 | 29 | — | Checkpoints por segundo |
+| 20:37 | 14 · Qual checkpoint vence? | 5 | 30 | **clipe** · simulador *Dois dispositivos* | Checkpoints (stale) |
+| 20:42 | 15 · Incidente final | 10 | 31, 32 | `make caso-a` e `make caso-b` | o painel que o grupo escolher |
+| 20:52 | 16 · Debrief | 6 | 33 | gabarito no fim do [LABS.md](LABS.md) | — |
 | 20:58 | folga | 2 | | | |
 
 Se o tempo apertar: corte o quadro 09 e o caso A do incidente (o quadro 11 já mostrou a causa).
@@ -181,6 +181,24 @@ Se o tempo apertar: corte o quadro 09 e o caso A do incidente (o quadro 11 já m
 - Debrief (slide 28): uma frase por grupo — "mudamos X por causa de Y e verificamos medindo Z" — e os três aprendizados.
 
 ---
+
+## ffmpeg e stream: o que mostrar (dentro dos blocos 05, 07 e 10)
+
+Não é um bloco novo: são cinco slides que entram onde a pergunta aparece. Se faltar tempo, mantenha só o último.
+
+| Slides | Entra em | Ideia | Falar em |
+|---|---|---|---|
+| 18 · O ffmpeg: um comando, três vídeos | fim do 05 | O worker roda **um** comando: lê o original uma vez e escreve três variantes já cortadas. | 2 min |
+| 19 · Do original aos segmentos | fim do 05 | Cada variante é um vídeo novo, com menos pixels e menos bits. | 1 min |
+| 20 · Por que todo corte cai no mesmo segundo | 07 (responde o quadro 09) | GOP de 60 e `-sc_threshold 0`: o player só troca na emenda, e as emendas coincidem. | 2 min |
+| 22 · Stream é só uma sequência de GETs | 07 | Sem servidor de streaming: o player puxa master, playlist e segmentos. | 2 min |
+| 23 · O downscale não acontece na hora | 10, antes do jogo das fichas | **A confusão mais comum:** ninguém reduz o vídeo ao vivo. As versões já existem; o player mede e escolhe. | 3 min |
+
+**Números reais** (o comando do worker, numa amostra de 30 s em 1080p, 4 CPUs, preset `ultrafast`): original de 19,8 MB → 5 segmentos × 3 variantes, 32,7 MB no total (1,65× o original), em 9,3 s. Segmentos de 6 s: 0,8 MB (480p), 2,0 MB (720p) e 4,1 MB (1080p).
+
+**Ao vivo, se a turma pedir:** rode o comando do slide numa pasta qualquer e abra `master.m3u8`. Os nomes reais dos cabeçalhos são `init_0.mp4`, `init_1.mp4` e `init_2.mp4`, um por variante.
+
+**Se perguntarem "e transmissão ao vivo?"** A lista de segmentos cresce com o tempo e o player relê a playlist. O resto é igual. Está fora do escopo da aula.
 
 ## Extras (quadros 17–21 e 00C)
 
