@@ -556,7 +556,9 @@ async function play() {
 
   if (!window.Hls || !Hls.isSupported()) { $('#plMsg').textContent = 'Este navegador não tem suporte a MSE; use Chrome, Edge ou Firefox.'; return; }
   // Buffer curto de propósito: com 30 s de folga, a queda de banda demoraria a aparecer.
-  const hls = (pl.hls = new Hls({ maxBufferLength: 12, maxMaxBufferLength: 16, startPosition: resumeAt > 1 ? resumeAt : -1 }));
+  // Sobe de variante se ela couber em 80% da banda estimada (a regra dos slides; o padrão do hls.js é 70%,
+  // e aí a 8 Mb/s o player ficava em 720p: 5,5 Mb/s ÷ 0,7 = 7,85 Mb/s > 7,6 medidos).
+  const hls = (pl.hls = new Hls({ maxBufferLength: 12, maxMaxBufferLength: 16, abrBandWidthUpFactor: 0.8, startPosition: resumeAt > 1 ? resumeAt : -1 }));
   hls.on(Hls.Events.MANIFEST_PARSED, () => { applyAbr(); video.play().catch(() => {}); });
   // Posição salva além do fim (a aula ganhou um vídeo mais curto): recomeça do zero.
   hls.once(Hls.Events.LEVEL_LOADED, (_, d) => { if (resumeAt > d.details.totalduration - 3) hls.startLoad(0); });

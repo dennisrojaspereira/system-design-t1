@@ -35,7 +35,7 @@ make lab1
 
 Abra **http://localhost:8090**. A primeira subida baixa as imagens, compila a aplicação e gera o vídeo de exemplo; cerca de um minuto depois a aula "Encurtador de links" aparece como `READY` no catálogo. Clique em **▶ assistir**.
 
-O Grafana fica em http://localhost:3000 — o dashboard **Plataforma de vídeo — Aula 02** é a página inicial, sem login.
+O Grafana fica em http://localhost:3000 (ou na porta de `GRAFANA_PORT` no `.env`) — o dashboard **Plataforma de vídeo — Aula 02** é a página inicial, sem login.
 
 ## Para a aula, sem esperar
 

@@ -4,7 +4,7 @@ Seis laboratórios e dois casos de investigação. O ciclo é o da Aula 1:
 
 1. **Suba o estágio** (`make labN`).
 2. **Provoque** — derrube uma conexão, mate um worker, estrangule a banda.
-3. **Olhe** o painel do laboratório (http://localhost:8090) e o Grafana (http://localhost:3000).
+3. **Olhe** o painel do laboratório (http://localhost:8090) e o Grafana (http://localhost:3000, ou a porta de `GRAFANA_PORT` no `.env`).
 4. **Mude uma coisa** e veja o que muda.
 
 O histórico de métricas e os vídeos são mantidos entre os labs.
@@ -25,7 +25,9 @@ O histórico de métricas e os vídeos são mantidos entre os labs.
 
 ---
 
-## Lab 0 — Quem é você, e o que pode fazer
+## Lab 0 — Quem é você, e o que pode fazer (opcional, fora da aula)
+
+Identidade (IdP) e autorização (OPA) não estão nos slides nem no roteiro desta aula. Fica para casa.
 
 **Arquitetura:** navegador → IdP (autentica) → API (confere o token) → OPA (decide) → Postgres (matrícula).
 
@@ -167,7 +169,7 @@ Aba **Player e CDN** → aula "Encurtador de links" → **▶ Play**. A banda co
 
 ```
 master.m3u8          → as três variantes: 480p / 1 Mb/s, 720p / 2,5 Mb/s, 1080p / 5 Mb/s
-1080p/index.m3u8     → init.mp4 + 15 segmentos de 6 s
+1080p/index.m3u8     → init_2.mp4 + 15 segmentos de 6 s (o ffmpeg numera o cabeçalho por variante: init_0, init_1, init_2)
 ```
 
 **O que observar**
