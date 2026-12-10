@@ -1,0 +1,52 @@
+# Interface do laboratório (http://localhost:8090). Uma origem só para o navegador:
+#   /api/    -> API (Post, Follow, Feed, Messaging, Asset)
+#   /media/  -> o "object storage" e a "CDN privada" do lab (URLs assinadas)
+#   /ws/a    -> gateway A (Rafa)      /ws/b -> gateway B (Lia)
+
+# Resolve os nomes a cada requisição: a interface sobe mesmo se um destino não existir.
+resolver 127.0.0.11 valid=5s ipv6=off;
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+    index index.html;
+    add_header Cache-Control "no-store";
+    proxy_connect_timeout 2s;
+    proxy_http_version 1.1;
+    client_max_body_size 20m;
+
+    location = /config.json {
+        default_type application/json;
+        return 200 '{"grafana":${GRAFANA_PORT}}';
+    }
+    location /api/ {
+        set $up http://api:8080;
+        proxy_pass $up;
+    }
+    location /media/ {
+        set $up http://api:8080;
+        proxy_pass $up;
+        proxy_request_buffering off;
+    }
+    location = /ws/a {
+        set $up http://gateway-a:8082;
+        rewrite ^ /ws break;
+        proxy_pass $up;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 1h;
+    }
+    location = /ws/b {
+        set $up http://gateway-b:8082;
+        rewrite ^ /ws break;
+        proxy_pass $up;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 1h;
+    }
+}

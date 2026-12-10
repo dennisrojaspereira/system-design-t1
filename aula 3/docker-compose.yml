@@ -1,0 +1,189 @@
+# System Design na Prática — Aula 03: rede social com feed, chat e notificações.
+# O arquivo .env (copiado de labs/<lab>.env pelo `make <lab>`) liga os experimentos.
+# Portas desta máquina ficam em local.env, que o make lê depois do .env.
+name: sd-aula03
+
+x-social: &social
+  image: sd-aula03-social   # todos os papéis usam a mesma imagem
+  build: ./app
+
+x-env: &env
+  DATABASE_URL: postgres://social:social@pg:5432/social
+  REDIS_ADDR: redis:6379
+  FEED_MODE: ${FEED_MODE:-pull}                 # pull (V1) | push (V2) | hybrid (V3)
+  CELEB_THRESHOLD: ${CELEB_THRESHOLD:-10000}    # a partir daqui, "perfil gigante" no V3
+
+services:
+  # ---------- backend modular: Post, Follow, Feed, Messaging, Asset ----------
+  api:
+    <<: *social
+    command: api
+    environment:
+      <<: *env
+      RAFA_FOLLOWS: ${RAFA_FOLLOWS:-500}            # só na primeira subida (seed)
+      POSTS_PER_AUTHOR: ${POSTS_PER_AUTHOR:-20}
+      CELEB_FOLLOWERS: ${CELEB_FOLLOWERS:-300000}
+      POST_STORE_FAIL_RATE: ${POST_STORE_FAIL_RATE:-0}   # Lab 4: o ramo dos perfis gigantes falha
+      PARTIAL_POLICY: ${PARTIAL_POLICY:-retry}           # retry (certo) | advance (o bug do slide 09)
+      REPLAY_DELAY_MS: ${REPLAY_DELAY_MS:-0}             # Lab 6: a recuperação por HTTP demora
+      ASSET_PROCESS_MS: ${ASSET_PROCESS_MS:-2500}
+      DB_POOL_MAX: ${DB_POOL_MAX:-30}
+    volumes: ["media:/data/media"]
+    ports: ["${API_PORT:-8080}:8080"]
+    depends_on:
+      pg: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: social health 8080
+      interval: 2s
+      retries: 120          # a primeira subida cria 300 mil fãs
+
+  # ---------- fan-out assíncrono (V2/V3) ----------
+  # WORKERS=4 no .env sobe mais consumidores do stream "posts".
+  fanout:
+    <<: *social
+    command: fanout
+    restart: on-failure     # FAULT=crash_after_write derruba o processo; o Docker o traz de volta
+    deploy:
+      replicas: ${WORKERS:-1}
+    environment:
+      <<: *env
+      DB_POOL_MAX: 4
+      FANOUT_BATCH: ${FANOUT_BATCH:-1000}
+      FEED_STORE_WPS: ${FEED_STORE_WPS:-0}    # capacidade de escrita do Feed Store (0 = sem limite)
+      RECLAIM_S: ${RECLAIM_S:-10}
+      FAULT: ${FAULT:-none}
+    depends_on:
+      api: { condition: service_healthy }
+
+  # ---------- tempo real: dois gateways WebSocket ----------
+  # Rafa conecta no A, Lia no B. O relay entre eles passa pelo Redis.
+  gateway-a:
+    <<: *social
+    command: gateway
+    environment: &gw
+      GATEWAY_NAME: a
+      REDIS_ADDR: redis:6379
+      API_URL: http://api:8080
+      SESSION_TTL_S: ${SESSION_TTL_S:-30}
+      DROP_ACK_RATE: ${DROP_ACK_RATE:-0}      # Lab 5: o ACK se perde depois da gravação
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck: { test: social health 8082, interval: 2s, retries: 30 }
+
+  gateway-b:
+    <<: *social
+    command: gateway
+    environment:
+      <<: *gw
+      GATEWAY_NAME: b
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck: { test: social health 8082, interval: 2s, retries: 30 }
+
+  # ---------- push: fila → worker → provedor simulado ----------
+  push:
+    <<: *social
+    command: push
+    environment:
+      DATABASE_URL: postgres://social:social@pg:5432/social
+      REDIS_ADDR: redis:6379
+      DB_POOL_MAX: 4
+      PUSH_PROVIDER: ${PUSH_PROVIDER:-up}     # up | down
+      PUSH_LATENCY_MS: ${PUSH_LATENCY_MS:-80}
+      PUSH_FAIL_RATE: ${PUSH_FAIL_RATE:-0}
+      PUSH_DUP_RATE: ${PUSH_DUP_RATE:-0}      # o provedor entrega o mesmo aviso duas vezes
+    depends_on:
+      api: { condition: service_healthy }
+
+  # ---------- modo demonstração ----------
+  demo:
+    <<: *social
+    command: demo
+    profiles: [demo]
+    environment:
+      API_URL: http://api:8080
+      DEMO_READERS: ${DEMO_READERS:-20}
+    depends_on:
+      api: { condition: service_healthy }
+
+  # ---------- dados ----------
+  pg:
+    image: postgres:16-alpine
+    command: postgres -c max_connections=200 -c shared_buffers=256MB
+    environment:
+      POSTGRES_USER: social
+      POSTGRES_PASSWORD: social
+      POSTGRES_DB: social
+    volumes:
+      - ./db/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -U social -h 127.0.0.1
+      interval: 2s
+      retries: 30
+
+  # Redis: o "Kafka" do lab (Streams com grupo de consumidores), o diretório
+  # de sessões (sorted set com expiração) e o relay entre gateways (pub/sub).
+  redis:
+    image: redis:7.4-alpine
+    command: redis-server --appendonly yes
+    volumes: ["redisdata:/data"]
+    healthcheck:
+      test: redis-cli ping
+      interval: 2s
+      retries: 30
+
+  # ---------- observabilidade ----------
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-remote-write-receiver   # o k6 envia as métricas dele para cá
+      - --storage.tsdb.retention.time=2d
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports: ["${PROM_PORT:-9090}:9090"]
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/social.json
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    depends_on: [prometheus]
+
+  # ---------- interface do laboratório ----------
+  ui:
+    image: nginx:1.27-alpine
+    environment:
+      GRAFANA_PORT: ${GRAFANA_PORT:-3000}
+    volumes:
+      - ./ui/html:/usr/share/nginx/html:ro   # edite o index.html e recarregue a página
+      - ./ui/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports: ["${UI_PORT:-8090}:80"]
+
+  # ---------- carga ----------
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [tools]
+    volumes: ["./k6:/scripts:ro"]
+    environment:
+      API: http://api:8080
+      K6_OUT: experimental-prometheus-rw
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_TREND_STATS: p(50),p(95),p(99)
+      K6_PROMETHEUS_RW_PUSH_INTERVAL: 2s
+
+volumes:
+  pgdata:
+  redisdata:
+  promdata:
+  media:

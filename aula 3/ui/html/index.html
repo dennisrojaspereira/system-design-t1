@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aula 03 · Rede social — laboratório</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --mute:#6b7280; --line:#e3e6ec; --blue:#2563eb; --green:#15803d; --amber:#b45309; --red:#b91c1c; --violet:#7c3aed; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; gap:16px; align-items:center; padding:10px 20px; background:#111827; color:#fff; flex-wrap:wrap; }
+  header b { font-size:15px; }
+  header .tag { font-size:12px; background:#374151; padding:2px 8px; border-radius:99px; }
+  nav { display:flex; gap:4px; margin-left:auto; }
+  nav button { background:transparent; color:#cbd5e1; border:0; padding:6px 12px; border-radius:6px; cursor:pointer; font:inherit; }
+  nav button.on { background:#374151; color:#fff; }
+  main { padding:16px 20px; max-width:1400px; margin:0 auto; }
+  section { display:none; } section.on { display:block; }
+  .grid { display:grid; gap:14px; } .g2 { grid-template-columns:1fr 1fr; } .g3 { grid-template-columns:repeat(3,1fr); }
+  @media (max-width: 1000px) { .g2, .g3 { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card h3 { margin:0 0 4px; font-size:15px; } .card .sub { color:var(--mute); font-size:12.5px; margin-bottom:10px; }
+  button.b { font:inherit; border:1px solid var(--line); background:#fff; border-radius:6px; padding:5px 10px; cursor:pointer; }
+  button.b:hover { border-color:#9ca3af; } button.p { background:var(--blue); border-color:var(--blue); color:#fff; } button.w { color:var(--red); }
+  input, select { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  .mute { color:var(--mute); } .small { font-size:12px; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12.5px; }
+  table { border-collapse:collapse; width:100%; } td, th { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); font-size:13px; }
+  .pill { display:inline-block; font-size:11px; padding:1px 7px; border-radius:99px; background:#eef2ff; color:#3730a3; }
+  .pill.pull { background:#ecfeff; color:#155e75; } .pill.timeline { background:#f0fdf4; color:#166534; } .pill.celeb { background:#fef3c7; color:#92400e; } .pill.ambas { background:#fae8ff; color:#86198f; }
+  .bar { height:8px; background:#e5e7eb; border-radius:4px; overflow:hidden; } .bar > i { display:block; height:100%; background:var(--blue); }
+  .kpis { display:flex; gap:10px; flex-wrap:wrap; } .kpi { background:#f9fafb; border:1px solid var(--line); border-radius:8px; padding:6px 10px; min-width:120px; }
+  .kpi b { display:block; font-size:18px; } .kpi span { font-size:12px; color:var(--mute); }
+  .feed li { list-style:none; padding:6px 0; border-bottom:1px solid var(--line); } .feed { padding:0; margin:0; max-height:420px; overflow:auto; }
+  .dup { background:#fee2e2; }
+  /* chat */
+  .phone { border:1px solid var(--line); border-radius:16px; background:#fff; display:flex; flex-direction:column; height:560px; }
+  .phone .top { padding:10px 12px; border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#9ca3af; display:inline-block; } .dot.on { background:#16a34a; } .dot.wait { background:#f59e0b; }
+  .msgs { flex:1; overflow:auto; padding:10px; background:#f8fafc; }
+  .m { max-width:80%; margin:4px 0; padding:6px 9px; border-radius:10px; background:#fff; border:1px solid var(--line); }
+  .m.me { margin-left:auto; background:#dbeafe; border-color:#bfdbfe; }
+  .m .meta { font-size:11px; color:var(--mute); } .m img { max-width:180px; border-radius:6px; display:block; margin-top:4px; }
+  .m.warn { border-color:#fca5a5; background:#fef2f2; }
+  .ticks { font-size:11px; } .ticks.read { color:var(--blue); }
+  .phone .bottom { padding:8px; border-top:1px solid var(--line); display:flex; gap:6px; }
+  .phone .bottom input[type=text] { flex:1; }
+  .log { font-family:ui-monospace, Menlo, Consolas, monospace; font-size:11.5px; background:#0f172a; color:#cbd5e1; padding:8px; border-radius:8px; height:150px; overflow:auto; white-space:pre-wrap; }
+  .state { font-family:ui-monospace, Menlo, Consolas, monospace; font-size:12px; padding:6px 12px; border-bottom:1px solid var(--line); background:#fffbeb; }
+  .notif { border:1px solid var(--line); border-radius:10px; padding:6px 9px; margin:5px 0; background:#fff; }
+  a { color:var(--blue); }
+</style>
+</head>
+<body>
+<header>
+  <b>Aula 03 · Rede social</b>
+  <span class="tag" id="modeTag">feed: …</span>
+  <span class="tag" id="statsTag">…</span>
+  <nav>
+    <button data-tab="feed" class="on">Feed</button>
+    <button data-tab="chat">Chat 1:1</button>
+    <button data-tab="grupo">Grupo e push</button>
+    <button data-tab="painel">Painel</button>
+  </nav>
+</header>
+<main>
+
+<!-- ======================= FEED ======================= -->
+<section id="feed" class="on">
+  <div class="grid g2">
+    <div class="card">
+      <h3>Feed de quem lê</h3>
+      <div class="sub">GET /api/feed com cursor opaco. O selo diz de onde veio cada post: <span class="pill pull">pull</span> V1, <span class="pill timeline">timeline</span> Feed Store, <span class="pill celeb">celeb</span> perfil gigante lido na hora, <span class="pill ambas">ambas</span> deduplicado no merge.</div>
+      <div class="row">
+        <label>Quem lê <select id="fUser"><option>rafa</option><option>lia</option><option>bia</option><option>nina</option><option value="fa42">fa42 (fã da estrela)</option></select></label>
+        <label>Modo <select id="fMode"><option value="">o do lab</option><option value="pull">pull (V1)</option><option value="push">push (V2)</option><option value="hybrid">híbrido (V3)</option></select></label>
+        <button class="b p" id="fLoad">Abrir o feed</button>
+        <button class="b" id="fMore">Próxima página</button>
+      </div>
+      <div class="row small mono" id="fInfo"></div>
+      <ul class="feed" id="fList"></ul>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h3>Publicar</h3>
+        <div class="sub">POST /api/posts grava post + outbox no mesmo commit. A resposta não espera a distribuição.</div>
+        <div class="row">
+          <select id="pUser"><option>lia</option><option>bia</option><option>rafa</option><option value="estrela">estrela (300 mil seguidores)</option></select>
+          <input id="pText" value="Foto da trilha" style="flex:1">
+          <button class="b p" id="pSend">Publicar</button>
+        </div>
+        <div class="row">
+          <button class="b w" id="viral">⚡ Post viral (estrela publica)</button>
+          <span class="small mono" id="pInfo"></span>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Fan-out: do commit até a timeline</h3>
+        <div class="sub">Cada post: quantos seguidores já têm a referência e quanto tempo passou desde o commit. Meta do slide 02: 10 s.</div>
+        <div class="kpis" id="fanKpis"></div>
+        <table><thead><tr><th>post</th><th>autor</th><th>modo</th><th style="width:35%">progresso</th><th>tent.</th><th>tempo</th></tr></thead><tbody id="fanRows"></tbody></table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <h3>Slide 04 · OFFSET × cursor, lado a lado</h3>
+    <div class="sub">Rafa carrega a página 1 (limit=2). Um post novo entra no topo. Ele pede a página 2 dos dois jeitos.</div>
+    <div class="row">
+      <button class="b" id="oStep1">1. Página 1</button>
+      <button class="b" id="oStep2">2. Lia publica um post novo</button>
+      <button class="b" id="oStep3">3. Página 2 dos dois jeitos</button>
+    </div>
+    <div class="grid g3">
+      <div><b>Página 1</b><ul class="feed" id="o1"></ul></div>
+      <div><b>OFFSET 2</b> <span class="small mono">?paging=offset&amp;offset=2</span><ul class="feed" id="o2"></ul></div>
+      <div><b>Cursor</b> <span class="small mono">?cursor=…</span><ul class="feed" id="o3"></ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= CHAT ======================= -->
+<section id="chat">
+  <div class="card" style="margin-bottom:14px">
+    <div class="row">
+      <b>Cenário do slide 15</b>
+      <button class="b p" id="scen">▶ Lia viu a N, cai, Rafa manda N+1 e N+2</button>
+      <label class="small"><input type="checkbox" id="naive"> app da Lia ingênuo (cursor = última recebida, histórico pedido depois)</label>
+      <label class="small"><input type="checkbox" id="newId"> reenvio do Rafa com client_message_id novo (errado)</label>
+    </div>
+    <div class="small mute">A Lia está no gateway B; o Rafa, no A. O relay entre eles passa pelo diretório de sessões. Para derrubar o gateway inteiro: <code>make kill-gateway-b</code>.</div>
+  </div>
+  <div class="grid g2">
+    <div id="phoneRafa"></div>
+    <div id="phoneLia"></div>
+  </div>
+</section>
+
+<!-- ======================= GRUPO ======================= -->
+<section id="grupo">
+  <div class="grid g3">
+    <div id="phoneGRafa"></div>
+    <div id="phoneGBia"></div>
+    <div class="card">
+      <h3>Celular da Nina (offline)</h3>
+      <div class="sub">A Nina não tem WebSocket aberto. O relay manda o evento para a fila de push; o worker chama o provedor (APNs/FCM simulado). Push só avisa.</div>
+      <div class="row">
+        <button class="b p" id="ninaOpen">Abrir o app (lê o histórico)</button>
+        <button class="b" id="ninaClear">Limpar avisos</button>
+      </div>
+      <div id="ninaNotifs"></div>
+      <div class="sub" style="margin-top:10px"><b>Conversa, segundo o histórico</b> <span id="ninaCursor" class="mono"></span></div>
+      <div id="ninaConv" class="msgs" style="max-height:200px;border:1px solid var(--line);border-radius:8px"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= PAINEL ======================= -->
+<section id="painel">
+  <div class="grid g2">
+    <div class="card">
+      <h3>Diretório de sessões (presença)</h3>
+      <div class="sub">usuário + dispositivo → gateway, com expiração. O heartbeat a cada 10 s renova. Se o gateway morre, a sessão só some quando o TTL vence.</div>
+      <table><thead><tr><th>usuário</th><th>dispositivo</th><th>gateway</th><th>expira em</th></tr></thead><tbody id="presRows"></tbody></table>
+    </div>
+    <div class="card">
+      <h3>Filas e configuração</h3>
+      <div class="kpis" id="qKpis"></div>
+      <pre class="mono small" id="cfg"></pre>
+      <div id="glinks"></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const api = async (user, method, path, body) => {
+  const res = await fetch(path, { method, headers: { 'X-User': user || '', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  let data = null; try { data = await res.json(); } catch { }
+  return { status: res.status, data };
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const hhmm = (t) => new Date(t).toLocaleTimeString('pt-BR');
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2));
+
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
+  document.querySelectorAll('main section').forEach((s) => s.classList.toggle('on', s.id === b.dataset.tab));
+});
+
+// ---------------- feed ----------------
+let fCursor = null;
+function itemHTML(it, extra = '') {
+  return `<li class="${extra}"><span class="pill ${it.source}">${it.source}</span> <b>#${it.id}</b> <span class="mute">@${esc(it.author)}</span> ${esc(it.caption)} <span class="small mute">${hhmm(it.created_at)}</span></li>`;
+}
+async function loadFeed(more) {
+  const user = $('#fUser').value, mode = $('#fMode').value;
+  if (!more) { fCursor = null; $('#fList').innerHTML = ''; }
+  const t0 = performance.now();
+  const q = `/api/feed?limit=10${mode ? '&mode=' + mode : ''}${more && fCursor ? '&cursor=' + fCursor : ''}`;
+  const r = await api(user, 'GET', q);
+  const ms = Math.round(performance.now() - t0);
+  if (r.status !== 200) { $('#fInfo').innerHTML = `<span style="color:var(--red)">${r.status} · ${esc(r.data?.error)}</span>`; return; }
+  fCursor = r.data.next_cursor;
+  $('#fList').insertAdjacentHTML('beforeend', r.data.items.map((it) => itemHTML(it)).join('') || '<li class="mute">vazio</li>');
+  const src = r.data.sources ? ` · fontes ${JSON.stringify(r.data.sources)}` : '';
+  $('#fInfo').innerHTML = `${r.data.mode} · ${ms} ms · next_cursor=${fCursor ? fCursor.slice(0, 18) + '…' : '—'}${esc(src)}${r.data.partial ? ' · <b style="color:var(--red)">PARCIAL: o cursor andou sem a fonte dos perfis gigantes</b>' : ''}`;
+}
+$('#fLoad').onclick = () => loadFeed(false);
+$('#fMore').onclick = () => loadFeed(true);
+$('#pSend').onclick = async () => {
+  const r = await api($('#pUser').value, 'POST', '/api/posts', { caption: $('#pText').value });
+  $('#pInfo').textContent = `${r.status} · post #${r.data?.post_id ?? '?'} aceito`;
+};
+$('#viral').onclick = async () => {
+  const r = await api('', 'POST', '/api/admin/viral');
+  $('#pInfo').textContent = `${r.status} · post #${r.data?.post_id} da estrela para ${r.data?.followers?.toLocaleString('pt-BR')} seguidores (modo ${r.data?.feed_mode})`;
+};
+
+async function pollFanout() {
+  const r = await api('', 'GET', '/api/fanout');
+  if (r.status === 200) {
+    $('#fanRows').innerHTML = r.data.map((x) => {
+      const pct = x.total ? Math.min(100, (100 * x.done) / x.total) : 100;
+      const late = x.elapsed_s > 10 ? 'color:var(--red)' : '';
+      const mode = x.mode === 'skip' ? '<span class="pill celeb">pull na leitura</span>' : '<span class="pill timeline">push</span>';
+      return `<tr><td>#${x.post_id}</td><td>@${esc(x.author)}</td><td>${mode}</td>
+        <td>${x.mode === 'skip' ? '<span class="small mute">0 escritas</span>' : `<div class="bar"><i style="width:${pct}%"></i></div><span class="small mono">${x.done.toLocaleString('pt-BR')} / ${x.total.toLocaleString('pt-BR')}</span>`}</td>
+        <td>${x.attempts + 1}</td><td class="mono" style="${late}">${x.elapsed_s.toFixed(1)} s${x.finished ? '' : ' …'}</td></tr>`;
+    }).join('');
+  }
+}
+
+// --- offset × cursor ---
+let oFirst = null;
+$('#oStep1').onclick = async () => {
+  const r = await api('rafa', 'GET', '/api/feed?limit=2');
+  oFirst = r.data; $('#o1').innerHTML = r.data.items.map((i) => itemHTML(i)).join(''); $('#o2').innerHTML = $('#o3').innerHTML = '';
+};
+$('#oStep2').onclick = async () => {
+  const r = await api('lia', 'POST', '/api/posts', { caption: 'Post novo no topo' });
+  $('#o1').insertAdjacentHTML('afterbegin', `<li class="small mute">#${r.data?.post_id} entrou no topo enquanto o Rafa lia (aguarde o fan-out se o modo for push)</li>`);
+};
+$('#oStep3').onclick = async () => {
+  if (!oFirst) return;
+  const seen = new Set(oFirst.items.map((i) => i.id));
+  const a = await api('rafa', 'GET', '/api/feed?limit=2&paging=offset&offset=2');
+  const b = await api('rafa', 'GET', `/api/feed?limit=2&cursor=${oFirst.next_cursor}`);
+  $('#o2').innerHTML = (a.data?.items || []).map((i) => itemHTML(i, seen.has(i.id) ? 'dup' : '') + (seen.has(i.id) ? '<li class="small" style="color:var(--red)">↑ repetido: o offset conta posições</li>' : '')).join('');
+  $('#o3').innerHTML = (b.data?.items || []).map((i) => itemHTML(i)).join('') + '<li class="small" style="color:var(--green)">continua abaixo do último item visto</li>';
+};
+
+// ---------------- chat: um "app" por pessoa ----------------
+class ChatApp {
+  constructor(el, user, gateway, conv, opts = {}) {
+    Object.assign(this, { el, user, gateway, conv, opts });
+    this.applied = 0;            // última seq aplicada em ordem (a posição persistida)
+    this.buffer = new Map();     // seq → mensagem fora de ordem
+    this.ids = new Set();        // message_id já aplicados (dedup do replay)
+    this.pending = new Map();    // client_message_id → envio aguardando ACK
+    this.msgs = [];
+    this.receipts = {};
+    this.render();
+    this.connect();
+    setInterval(() => this.ws?.readyState === 1 && this.ws.send(JSON.stringify({ type: 'ping' })), 10000);
+  }
+  get naive() { return this.opts.naiveToggle && $('#naive').checked; }
+  log(s) { const l = this.el.querySelector('.log'); if (l) { l.textContent += `${new Date().toLocaleTimeString('pt-BR')} ${s}\n`; l.scrollTop = 1e9; } }
+  render() {
+    this.el.innerHTML = `<div class="phone">
+      <div class="top"><span class="dot"></span><b>${this.user}</b>
+        <select class="gw"><option value="a">gateway A</option><option value="b">gateway B</option></select>
+        <span class="small mute status">…</span>
+        <span style="margin-left:auto"></span>
+        <button class="b w drop">Derrubar conexão</button><button class="b con">Reconectar</button>
+      </div>
+      <div class="state"></div>
+      <div class="msgs"></div>
+      <div class="bottom"><input type="text" placeholder="mensagem"><label class="b" title="enviar foto">📷<input type="file" accept="image/*" style="display:none"></label><button class="b p send">Enviar</button></div>
+    </div>${this.opts.log ? '<div class="log" style="margin-top:8px"></div>' : ''}`;
+    this.el.querySelector('.gw').value = this.gateway;
+    this.el.querySelector('.gw').onchange = (e) => { this.gateway = e.target.value; this.disconnect(); this.connect(); };
+    this.el.querySelector('.drop').onclick = () => this.disconnect();
+    this.el.querySelector('.con').onclick = () => { this.manual = false; this.connect(); };
+    const input = this.el.querySelector('input[type=text]');
+    this.el.querySelector('.send').onclick = () => { if (input.value.trim()) { this.send(input.value.trim()); input.value = ''; } };
+    input.onkeydown = (e) => e.key === 'Enter' && this.el.querySelector('.send').click();
+    this.el.querySelector('input[type=file]').onchange = (e) => e.target.files[0] && this.sendPhoto(e.target.files[0]);
+    this.paint();
+  }
+  setStatus(s, cls) { this.el.querySelector('.status').textContent = s; this.el.querySelector('.dot').className = 'dot ' + (cls || ''); }
+  connect() {
+    this.manual = false;
+    if (this.ws && this.ws.readyState <= 1) return;
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    this.setStatus('conectando…', 'wait');
+    const ws = new WebSocket(`${proto}://${location.host}/ws/${this.gateway}?user=${this.user}&device=web-${this.user}-c${this.conv}`);
+    this.ws = ws;
+    ws.onmessage = (e) => this.onEvent(JSON.parse(e.data));
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.setStatus('offline'); this.log('conexão fechada');
+      if (this.manual) return;
+      // Reconexão automática; depois de duas falhas, o "balanceador" manda para o outro gateway.
+      this.failures = (this.failures || 0) + 1;
+      if (this.failures >= 2) { this.gateway = this.gateway === 'a' ? 'b' : 'a'; this.el.querySelector('.gw').value = this.gateway; this.failures = 0; this.log(`tentando o gateway ${this.gateway}`); }
+      this.ws = null; setTimeout(() => !this.manual && this.connect(), 2000);
+    };
+    ws.onerror = () => this.setStatus('erro de conexão');
+  }
+  disconnect() { this.manual = true; const ws = this.ws; this.ws = null; ws?.close(); this.setStatus('offline'); this.log('derrubei a conexão'); }
+  onEvent(ev) {
+    if (ev.type === 'hello') {
+      this.failures = 0;
+      this.setStatus(`online · gateway ${ev.gateway} · TTL ${ev.session_ttl_s}s`, 'on');
+      this.log(`hello do gateway ${ev.gateway}`);
+      this.opts.onHello?.();
+      if (this.naive) setTimeout(() => this.replay(), 300); // pede depois, com o cursor que tiver
+      else this.replay();
+      for (const p of this.pending.values()) this.transmit(p);  // reenvia o que ficou sem ACK
+    } else if (ev.type === 'message_created') {
+      if (ev.message.conversation_id !== this.conv) return;
+      this.log(`ao vivo: seq ${ev.message.seq}`);
+      this.receive(ev.message, 'live');
+    } else if (ev.type === 'ack') {
+      const p = this.pending.get(ev.client_message_id); if (!p) return;
+      clearTimeout(p.timer); this.pending.delete(ev.client_message_id);
+      p.state = 'ack'; p.seq = ev.seq; p.message_id = ev.message_id;
+      this.log(`ACK ${ev.client_message_id.slice(0, 8)} → seq ${ev.seq}${ev.duplicate ? ' (retry reconhecido: mesma mensagem)' : ''}`);
+      this.paint();
+    } else if (ev.type === 'error') {
+      const p = this.pending.get(ev.client_message_id);
+      if (p) { p.state = 'erro'; p.error = ev.error; clearTimeout(p.timer); if (ev.status !== 409) this.pending.delete(ev.client_message_id); }
+      this.log(`erro ${ev.status}: ${ev.error}`); this.paint();
+    } else if (ev.type === 'receipt' && ev.conversation_id === this.conv) {
+      this.receipts[ev.user] = ev; this.paint();
+    }
+  }
+  // O coração do slide 15: aplica em ordem, segura o que veio adiantado e busca a lacuna.
+  receive(m, via) {
+    if (this.naive) {          // ingênuo: aplica na ordem de chegada; cursor = última recebida
+      this.msgs.push({ ...m, via }); this.applied = m.seq; this.ack(m.seq); this.paint(); return;
+    }
+    if (this.ids.has(m.message_id) || m.seq <= this.applied) { this.log(`seq ${m.seq} repetida: descartada pelo message_id`); return; }
+    if (m.seq > this.applied + 1) {
+      this.buffer.set(m.seq, { ...m, via });
+      this.log(`seq ${m.seq} no buffer: falta ${this.applied + 1}. Pedindo histórico after=${this.applied}`);
+      this.replay(); this.paint(); return;
+    }
+    this.apply({ ...m, via });
+    while (this.buffer.has(this.applied + 1)) { const n = this.buffer.get(this.applied + 1); this.buffer.delete(this.applied + 1); this.apply(n); }
+    this.paint();
+  }
+  apply(m) {
+    this.ids.add(m.message_id); this.msgs.push(m); this.applied = m.seq;
+    for (const [k, p] of this.pending) if (p.message_id === m.message_id) this.pending.delete(k);
+    this.ack(m.seq);
+  }
+  ack(seq) {
+    if (this.ws?.readyState !== 1) return;
+    this.ws.send(JSON.stringify({ type: 'delivered', conversation_id: this.conv, seq }));
+    clearTimeout(this.readTimer);
+    this.readTimer = setTimeout(() => this.ws?.readyState === 1 && this.ws.send(JSON.stringify({ type: 'read', conversation_id: this.conv, seq: this.applied })), 1500);
+  }
+  async replay() {
+    if (this.replaying) return; this.replaying = true;
+    const after = this.applied;
+    this.log(`GET /messages?after=${after}&limit=200`);
+    this.paint();
+    const r = await api(this.user, 'GET', `/api/conversations/${this.conv}/messages?after=${after}&limit=200`);
+    this.replaying = false;
+    if (r.status !== 200) { this.log(`histórico falhou: ${r.status}`); return; }
+    this.log(`histórico trouxe ${r.data.map((m) => m.seq).join(', ') || 'nada'}`);
+    for (const m of r.data) this.receive(m, 'histórico');
+    if (r.data.length >= 200) this.replay();   // histórico longo: continua de onde parou
+    this.paint();
+  }
+  send(text, asset_id) {
+    const p = { cid: uid(), text, asset_id, state: 'enviando', tries: 0 };
+    this.pending.set(p.cid, p); this.transmit(p); this.paint();
+  }
+  transmit(p) {
+    clearTimeout(p.timer);
+    if (this.ws?.readyState !== 1) { p.state = 'na fila do app'; this.paint(); return; }
+    p.tries++;
+    if (p.tries > 1 && $('#newId').checked && this.opts.naiveToggle === undefined) {  // o erro: ID novo no reenvio
+      this.pending.delete(p.cid); p.cid = uid(); this.pending.set(p.cid, p);
+    }
+    this.ws.send(JSON.stringify({ type: 'send_message', conversation_id: this.conv, client_message_id: p.cid, text: p.text, asset_id: p.asset_id }));
+    p.timer = setTimeout(() => { if (this.pending.has(p.cid) && p.state !== 'erro') { p.state = `sem ACK · reenvio ${p.tries}`; this.log(`sem ACK em 3 s: reenviando ${p.cid.slice(0, 8)}`); this.transmit(p); } }, 3000);
+    this.paint();
+  }
+  async sendPhoto(file) {
+    const p = { cid: uid(), text: '', state: 'pedindo upload', tries: 0, photo: true };
+    this.pending.set(p.cid, p); this.paint();
+    const a = await api(this.user, 'POST', '/api/assets', { mime: file.type, size: file.size });
+    if (a.status !== 201) { p.state = 'erro'; p.error = a.data?.error; this.paint(); return; }
+    this.log(`asset ${a.data.asset_id}: PUT direto no storage com URL assinada`);
+    p.state = 'enviando bytes'; this.paint();
+    const put = await fetch(a.data.upload_url, { method: 'PUT', body: file });
+    if (!put.ok) { p.state = 'erro'; p.error = 'upload falhou'; this.paint(); return; }
+    p.state = 'anexando (processando)'; this.paint();
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 700));
+      const s = await api(this.user, 'GET', `/api/assets/${a.data.asset_id}`);
+      if (s.data.state === 'READY') break;
+      if (s.data.state === 'REJECTED') { p.state = 'erro'; p.error = 'rejeitado: ' + s.data.error; this.paint(); return; }
+    }
+    this.log(`asset pronto: enviando a mensagem com asset_id`);
+    p.asset_id = a.data.asset_id; p.text = ''; p.state = 'enviando'; this.transmit(p);
+  }
+  paint() {
+    const st = this.el.querySelector('.state');
+    if (st) st.innerHTML = `aplicada até <b>${this.applied}</b> · buffer [${[...this.buffer.keys()].sort((a, b) => a - b).join(', ')}] · ${this.replaying ? 'buscando histórico…' : 'em dia'}${this.naive ? ' · <span style="color:var(--red)">modo ingênuo</span>' : ''}`;
+    const box = this.el.querySelector('.msgs'); if (!box) return;
+    const others = Object.values(this.receipts);
+    const tick = (seq) => {
+      if (!others.length) return '<span class="ticks">✓</span>';
+      if (others.every((r) => r.read_seq >= seq)) return '<span class="ticks read">✓✓ lida</span>';
+      if (others.every((r) => r.delivered_seq >= seq)) return '<span class="ticks">✓✓ entregue</span>';
+      return '<span class="ticks">✓ aceita</span>';
+    };
+    const seenSeq = new Map();
+    const html = this.msgs.map((m) => {
+      const mine = m.sender === this.user;
+      const dup = seenSeq.has(m.seq); seenSeq.set(m.seq, 1);
+      const out = this.msgs.find((x) => x.seq > m.seq && this.msgs.indexOf(x) < this.msgs.indexOf(m));
+      const prev = this.msgs[this.msgs.indexOf(m) - 1];
+      const gap = prev && !dup && m.seq > prev.seq + 1 ? `faltou ${prev.seq + 1}${m.seq - prev.seq > 2 ? '–' + (m.seq - 1) : ''}` : '';
+      const warn = dup || out || gap ? ' warn' : '';
+      const img = m.asset_id ? `<img data-asset="${m.asset_id}" alt="carregando foto…">` : '';
+      return `<div class="m${mine ? ' me' : ''}${warn}"><div>${esc(m.text)}${img}</div>
+        <div class="meta">seq ${m.seq} · @${esc(m.sender)} · via ${m.via}${dup ? ' · <b>DUPLICADA</b>' : ''}${out ? ' · <b>FORA DE ORDEM</b>' : ''}${gap ? ` · <b>LACUNA: ${gap}</b>` : ''} ${mine ? tick(m.seq) : ''}</div></div>`;
+    }).join('') + [...this.pending.values()].map((p) =>
+      `<div class="m me" style="opacity:.7"><div>${esc(p.text) || '📷'}</div><div class="meta">${p.state === 'ack' ? `✓ aceita · seq ${p.seq}` : esc(p.state)}${p.error ? ' · ' + esc(p.error) : ''}</div></div>`).join('');
+    box.innerHTML = html; box.scrollTop = 1e9;
+    box.querySelectorAll('img[data-asset]').forEach(async (img) => {
+      const r = await api(this.user, 'GET', `/api/assets/${img.dataset.asset}/access`);
+      if (r.status === 200) img.src = r.data.url; else img.alt = `sem acesso (${r.status})`;
+    });
+  }
+}
+
+let rafa, lia, gRafa, gBia;
+let started = false;
+function startChats() {
+  if (started) return; started = true;
+  rafa = new ChatApp($('#phoneRafa'), 'rafa', 'a', 1, { log: true });
+  lia = new ChatApp($('#phoneLia'), 'lia', 'b', 1, { log: true, naiveToggle: true });
+  gRafa = new ChatApp($('#phoneGRafa'), 'rafa', 'a', 2, {});
+  gBia = new ChatApp($('#phoneGBia'), 'bia', 'b', 2, {});
+}
+startChats();
+
+// Slide 15, roteirizado: Lia cai; Rafa manda N+1 (fica no histórico); Lia volta e a N+2 chega ao vivo antes do replay.
+$('#scen').onclick = async () => {
+  const base = lia.applied;
+  lia.log(`— cenário: Lia viu até a ${base} —`);
+  lia.disconnect();
+  await new Promise((r) => setTimeout(r, 400));
+  rafa.send(`mensagem ${base + 1} (enquanto a Lia está offline)`);
+  await new Promise((r) => setTimeout(r, 1200));
+  lia.opts.onHello = () => { lia.opts.onHello = null; setTimeout(() => rafa.send(`mensagem ${base + 2} (chega ao vivo)`), 50); };
+  lia.connect();
+};
+
+// ---------------- Nina, offline ----------------
+let ninaApplied = 0;
+async function pollNina() {
+  const r = await api('', 'GET', '/api/notifications?user=nina');
+  if (r.status !== 200) return;
+  const counts = {}; r.data.forEach((n) => counts[n.dedup_key] = (counts[n.dedup_key] || 0) + 1);
+  $('#ninaNotifs').innerHTML = r.data.length ? r.data.map((n) => `<div class="notif"><b>${esc(n.title)}</b><div>${esc(n.body)}</div><div class="small mute">${hhmm(n.at)} · ${esc(n.dedup_key)}${counts[n.dedup_key] > 1 ? ' · <b style="color:var(--red)">aviso duplicado</b>' : ''}</div></div>`).join('') : '<div class="small mute">nenhum aviso</div>';
+}
+$('#ninaOpen').onclick = async () => {
+  const r = await api('nina', 'GET', `/api/conversations/2/messages?after=${ninaApplied}&limit=200`);
+  if (r.status !== 200) return;
+  const box = $('#ninaConv');
+  r.data.forEach((m) => { box.insertAdjacentHTML('beforeend', `<div class="m"><div>${esc(m.text) || '📷'}</div><div class="meta">seq ${m.seq} · @${esc(m.sender)}</div></div>`); ninaApplied = m.seq; });
+  box.scrollTop = 1e9;
+  await api('nina', 'POST', '/api/conversations/2/receipts', { read_seq: ninaApplied });
+  $('#ninaCursor').textContent = `read_seq = ${ninaApplied} (${r.data.length} novas)`;
+};
+$('#ninaClear').onclick = async () => { await api('', 'DELETE', '/api/notifications?user=nina'); pollNina(); };
+
+// ---------------- painel ----------------
+let grafana = 3000;
+fetch('/config.json').then((r) => r.json()).then((c) => {
+  grafana = c.grafana;
+  const g = `${location.protocol}//${location.hostname}:${grafana}`;
+  $('#glinks').innerHTML = `<a target="_blank" href="${g}/d/social-aula03">Abrir o Grafana ↗</a>`;
+}).catch(() => { });
+async function pollStats() {
+  const [s, c, p] = await Promise.all([api('', 'GET', '/api/stats'), api('', 'GET', '/api/config'), api('', 'GET', '/api/presence?users=rafa,lia,bia,nina')]);
+  if (s.status === 200) {
+    const d = s.data;
+    $('#modeTag').textContent = `feed: ${d.feed_mode}${d.publisher_paused ? ' · publicador pausado' : ''}`;
+    $('#statsTag').textContent = `outbox ${d.outbox_pending} · fila posts ${d.posts_lag + d.posts_pending} · fila push ${d.push_lag + d.push_pending}`;
+    const k = [['outbox pendente', d.outbox_pending], ['idade outbox', d.outbox_oldest_s.toFixed(1) + ' s'], ['posts na fila', d.posts_lag], ['posts sem ACK', d.posts_pending], ['push na fila', d.push_lag + d.push_pending], ['Feed Store', d.feed_store_rows.toLocaleString('pt-BR')]];
+    $('#qKpis').innerHTML = $('#fanKpis').innerHTML = k.map(([a, b]) => `<div class="kpi"><b>${b}</b><span>${a}</span></div>`).join('');
+  }
+  if (c.status === 200) $('#cfg').textContent = JSON.stringify(c.data, null, 1);
+  if (p.status === 200) {
+    const rows = [];
+    for (const [u, ss] of Object.entries(p.data)) {
+      if (!ss.length) rows.push(`<tr><td>@${u}</td><td colspan="3" class="mute">offline (sem sessão)</td></tr>`);
+      ss.forEach((x) => rows.push(`<tr><td>@${u}</td><td>${esc(x.device)}</td><td>${esc(x.gateway)}</td><td class="mono">${x.expires_in_s} s</td></tr>`));
+    }
+    $('#presRows').innerHTML = rows.join('');
+  }
+}
+setInterval(pollFanout, 1000); setInterval(pollStats, 1500); setInterval(pollNina, 2000);
+pollFanout(); pollStats(); pollNina(); loadFeed(false);
+</script>
+</body>
+</html>
