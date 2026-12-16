@@ -1,0 +1,186 @@
+# System Design na Prática — Aula 04: Checkout, Pagamentos e Carteira Digital (TechShop)
+# Subir: .\scripts\start.ps1   ·   Parar: .\scripts\stop.ps1   ·   Tudo local, ~3 GB de RAM.
+name: sd-aula04
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "2" }
+
+services:
+  # ---------------- dados ----------------
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: techshop
+      POSTGRES_USER: techshop
+      POSTGRES_PASSWORD: techshop
+    command: ["postgres", "-c", "max_connections=120", "-c", "shared_buffers=128MB"]
+    ports: ["${AULA04_PG_PORT:-5442}:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U techshop -d techshop"]
+      interval: 3s
+      retries: 30
+    mem_limit: 512m
+    logging: *logging
+
+  # Banco SEPARADO do PSP: outra fronteira transacional. Não existe transação que abranja os dois.
+  psp-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: psp
+      POSTGRES_USER: psp
+      POSTGRES_PASSWORD: psp
+    volumes: ["pspdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U psp -d psp"]
+      interval: 3s
+      retries: 30
+    mem_limit: 256m
+    logging: *logging
+
+  # ---------------- mensageria ----------------
+  kafka:
+    image: apache/kafka:3.9.2
+    hostname: kafka
+    environment:
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9192
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:${AULA04_KAFKA_PORT:-9192}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xmx512m -Xms256m"
+    ports: ["${AULA04_KAFKA_PORT:-9192}:9192"]
+    volumes: ["kafkadata:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 20s
+      retries: 20
+      start_period: 15s
+    mem_limit: 900m
+    logging: *logging
+
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.5.1
+    environment:
+      KAFKA_CLUSTERS_0_NAME: techshop
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      SERVER_SERVLET_CONTEXT_PATH: /
+    ports: ["${AULA04_KAFKA_UI_PORT:-8086}:8080"]
+    depends_on:
+      kafka: { condition: service_healthy }
+    mem_limit: 512m
+    logging: *logging
+
+  # ---------------- aplicações ----------------
+  fake-psp:
+    image: sd-aula04-fake-psp
+    build:
+      context: .
+      dockerfile: Dockerfile.java
+      args: { MODULE: fake-psp }
+    environment:
+      DB_URL: jdbc:postgresql://psp-db:5432/psp
+      WEBHOOK_URL: http://backend:8080/webhooks/psp
+      PSP_WEBHOOK_SECRET: whsec_techshop_lab_local
+      OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+      LOG_FORMAT: ecs
+      ADMIN_ENABLED: "true"
+    ports: ["${AULA04_PSP_PORT:-8085}:8080"]
+    depends_on:
+      psp-db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 3s
+      retries: 60
+      start_period: 10s
+    mem_limit: 400m
+    logging: *logging
+
+  backend:
+    image: sd-aula04-backend
+    build:
+      context: .
+      dockerfile: Dockerfile.java
+      args: { MODULE: backend }
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/techshop
+      KAFKA_BOOTSTRAP: kafka:9092
+      PSP_URL: http://fake-psp:8080
+      PSP_WEBHOOK_SECRET: whsec_techshop_lab_local
+      OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+      LOG_FORMAT: ecs
+      LAB_ENABLED: "true"          # perfil local: endpoints de falha e reset
+      CI_REPORTS_DIR: /ci-reports
+    volumes: ["./ci-reports:/ci-reports:ro"]
+    ports: ["${AULA04_API_PORT:-8084}:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      fake-psp: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q UP"]
+      interval: 3s
+      retries: 60
+      start_period: 15s
+    mem_limit: 768m
+    logging: *logging
+
+  frontend:
+    image: sd-aula04-frontend
+    build: ./frontend
+    ports: ["${AULA04_UI_PORT:-8094}:80"]
+    depends_on:
+      backend: { condition: service_started }
+    mem_limit: 64m
+    logging: *logging
+
+  # ---------------- observabilidade ----------------
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=2d"]
+    volumes: ["./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["${AULA04_PROMETHEUS_PORT:-9194}:9090"]
+    mem_limit: 300m
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/techshop.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["${AULA04_GRAFANA_PORT:-3004}:3000"]
+    depends_on: [prometheus]
+    mem_limit: 300m
+    logging: *logging
+
+  jaeger:
+    image: jaegertracing/jaeger:2.10.0
+    ports: ["${AULA04_JAEGER_PORT:-16694}:16686"]
+    mem_limit: 400m
+    logging: *logging
+
+volumes:
+  pgdata:
+  pspdata:
+  kafkadata:

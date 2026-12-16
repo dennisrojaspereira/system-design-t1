@@ -1,0 +1,45 @@
+// Exemplo didático (não executado no laboratório): o mesmo fluxo de scripts/pipeline.ps1 em Jenkins.
+// Agente com Docker disponível (Testcontainers precisa do daemon).
+pipeline {
+    agent { label 'docker' }
+    options { timestamps(); timeout(time: 30, unit: 'MINUTES'); disableConcurrentBuilds() }
+    environment {
+        REGISTRY = 'registry.local:5000/techshop'
+        IMAGE_TAG = "${env.GIT_COMMIT?.take(8) ?: 'dev'}"
+    }
+    stages {
+        stage('Compilar') { steps { sh './gradlew compileJava compileTestJava --no-daemon' } }
+        stage('Testes') {
+            parallel {
+                stage('Unidade')      { steps { sh './gradlew :backend:test :fake-psp:test --no-daemon' } }
+                stage('Concorrência') { steps { sh './gradlew :backend:concurrencyTest --no-daemon' } }
+                stage('Idempotência') { steps { sh './gradlew :backend:idempotencyTest --no-daemon' } }
+            }
+        }
+        stage('Integração') { steps { sh './gradlew :backend:integrationTest --no-daemon' } }
+        stage('Dependências') {
+            steps {
+                sh './gradlew :backend:dependencies --configuration runtimeClasspath > dependencies.txt'
+                sh '! grep -q SNAPSHOT dependencies.txt'
+            }
+        }
+        stage('Imagens') {
+            steps {
+                sh 'docker build -f Dockerfile.java --build-arg MODULE=backend -t $REGISTRY/backend:$IMAGE_TAG .'
+                sh 'docker build -f Dockerfile.java --build-arg MODULE=fake-psp -t $REGISTRY/fake-psp:$IMAGE_TAG .'
+                sh 'docker build -t $REGISTRY/frontend:$IMAGE_TAG frontend'
+            }
+        }
+        stage('Publicar e atualizar GitOps') {
+            when { branch 'main' }
+            steps {
+                sh 'docker push $REGISTRY/backend:$IMAGE_TAG && docker push $REGISTRY/fake-psp:$IMAGE_TAG && docker push $REGISTRY/frontend:$IMAGE_TAG'
+                // O CI não faz deploy: ele atualiza a tag no repositório GitOps; o Argo CD sincroniza.
+                sh 'cd devops/k8s/overlays/local && kustomize edit set image techshop-backend=$REGISTRY/backend:$IMAGE_TAG'
+            }
+        }
+    }
+    post {
+        always { junit allowEmptyResults: true, testResults: '**/build/test-results/**/*.xml' }
+    }
+}

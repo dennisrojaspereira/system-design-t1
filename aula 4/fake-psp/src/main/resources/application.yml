@@ -1,0 +1,40 @@
+spring:
+  application:
+    name: fake-psp
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5443/psp}
+    username: ${DB_USER:psp}
+    password: ${DB_PASSWORD:psp}
+    hikari:
+      maximum-pool-size: 20
+  jackson:
+    default-property-inclusion: non_null
+server:
+  port: 8080
+  shutdown: immediate
+  tomcat:
+    threads:
+      max: 100
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: fake-psp
+  tracing:
+    enabled: ${TRACING_ENABLED:true}
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: ${OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:}
+psp:
+  webhook-url: ${WEBHOOK_URL:http://localhost:8084/webhooks/psp}
+  webhook-secret: ${PSP_WEBHOOK_SECRET:whsec_techshop_lab_local}
+  admin-enabled: ${ADMIN_ENABLED:true}

@@ -1,0 +1,18 @@
+# Argo CD observa o repositório e aplica o overlay local. Deploy = commit no Git; rollback = git revert.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: techshop-aula04
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://git.local/techshop/system-design-t1.git
+    targetRevision: main
+    path: aula 4/devops/k8s/overlays/local
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: techshop
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
