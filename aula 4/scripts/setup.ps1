@@ -17,7 +17,7 @@ $total = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1)
 Write-Ok "$free GB livres de $total GB"
 
 Write-Step 'Portas do laboratório'
-$ports = 8094, 8084, 8085, 8086, 3004, 9194, 16694, 5442, 9192
+$ports = 8094, 8084, 8085, 8086, 8096, 3004, 9194, 16694, 5442, 9192
 $mine = docker ps --filter "label=com.docker.compose.project=$script:Project" --format '{{.Ports}}'
 foreach ($p in $ports) {
     $busy = Get-NetTCPConnection -State Listen -LocalPort $p -ErrorAction SilentlyContinue

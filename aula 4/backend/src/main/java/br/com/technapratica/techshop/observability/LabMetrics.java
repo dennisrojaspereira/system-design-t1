@@ -53,6 +53,17 @@ public class LabMetrics {
         Counter.builder("techshop.payments").tag("result", result).description("Resultados de chamadas de pagamento").register(registry).increment();
     }
 
+    /** Decisão da ACL: qual PSP atendeu e quem decidiu (flagsmith, intent fixado, padrão, fallback). */
+    public void pspRoute(String provider, String source) {
+        Counter.builder("techshop.psp.routing").tag("provider", provider).tag("source", source)
+                .description("Pagamentos roteados por provedor").register(registry).increment();
+    }
+
+    public void pspCall(String provider, String result) {
+        Counter.builder("techshop.psp.calls").tag("provider", provider).tag("result", result)
+                .description("Chamadas de cobrança por provedor e resultado").register(registry).increment();
+    }
+
     public void webhook(String result) {
         Counter.builder("techshop.webhooks").tag("result", result).register(registry).increment();
     }

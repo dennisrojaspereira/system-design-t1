@@ -1,5 +1,6 @@
 package br.com.technapratica.techshop.payments;
 
+import br.com.technapratica.techshop.payments.acl.InboundWebhook;
 import org.junit.jupiter.api.Test;
 
 import static br.com.technapratica.techshop.payments.PaymentStatus.*;
@@ -17,11 +18,11 @@ class PaymentStatusTest {
     }
 
     @Test
-    void pspEventsMapToIntentStates() {
-        assertThat(fromPspEvent("charge.succeeded")).isEqualTo(SUCCEEDED);
-        assertThat(fromPspEvent("charge.processing")).isEqualTo(PROCESSING);
-        assertThat(fromPspEvent("charge.failed")).isEqualTo(FAILED);
-        assertThat(fromPspEvent("algo.novo")).isNull();
+    void webhookKindsMapToIntentStates() {
+        assertThat(fromWebhook(InboundWebhook.Kind.PAYMENT_SUCCEEDED)).isEqualTo(SUCCEEDED);
+        assertThat(fromWebhook(InboundWebhook.Kind.PAYMENT_PROCESSING)).isEqualTo(PROCESSING);
+        assertThat(fromWebhook(InboundWebhook.Kind.PAYMENT_FAILED)).isEqualTo(FAILED);
+        assertThat(fromWebhook(InboundWebhook.Kind.UNKNOWN)).isNull();
     }
 
     @Test

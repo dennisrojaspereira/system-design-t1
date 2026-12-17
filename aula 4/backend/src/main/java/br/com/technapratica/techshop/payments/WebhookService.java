@@ -4,6 +4,8 @@ import br.com.technapratica.techshop.lab.LabSettings;
 import br.com.technapratica.techshop.lab.S;
 import br.com.technapratica.techshop.lab.Timeline;
 import br.com.technapratica.techshop.observability.LabMetrics;
+import br.com.technapratica.techshop.payments.acl.InboundWebhook;
+import br.com.technapratica.techshop.payments.acl.PaymentGateway;
 import br.com.technapratica.techshop.shared.Hashing;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,12 +14,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Recebe os webhooks do fake-psp. Ordem das defesas (modo corrigido):
- * 1) assinatura HMAC + janela de tempo, 2) referência, valor e moeda batem com o intent,
+ * Recebe os webhooks dos PSPs. Ordem das defesas (modo corrigido):
+ * 1) assinatura HMAC + janela de tempo, no formato de cada provedor (feito pela ACL, que também traduz o evento), 2) referência, valor e moeda batem com o intent,
  * 3) deduplicação persistente por event_id, 4) máquina de estados sem regressão.
  */
 @Service
@@ -32,11 +35,11 @@ public class WebhookService {
     private final LabSettings settings;
     private final Timeline timeline;
     private final LabMetrics metrics;
-    private final String secret;
+    private final PaymentGateway gateway;
 
     public WebhookService(ObjectMapper om, JdbcTemplate jdbc, IntentRepository intents, PaymentsService payments,
                           LabSettings settings, Timeline timeline, LabMetrics metrics,
-                          @Value("${techshop.psp.webhook-secret}") String secret) {
+                          PaymentGateway gateway) {
         this.om = om;
         this.jdbc = jdbc;
         this.intents = intents;
@@ -44,37 +47,32 @@ public class WebhookService {
         this.settings = settings;
         this.timeline = timeline;
         this.metrics = metrics;
-        this.secret = secret;
+        this.gateway = gateway;
     }
 
+    /** Compatibilidade: webhook do PayFlow só com o cabeçalho PSP-Signature. */
     public Result handle(String rawBody, String signatureHeader) {
-        // 1. Assinatura: t=<epoch>,v1=<hmac(t + "." + body)>
-        String t = null, v1 = null;
-        if (signatureHeader != null) {
-            for (String part : signatureHeader.split(",")) {
-                String[] kv = part.trim().split("=", 2);
-                if (kv.length == 2 && kv[0].equals("t")) t = kv[1];
-                if (kv.length == 2 && kv[0].equals("v1")) v1 = kv[1];
-            }
-        }
-        String expected = t == null ? null : Hashing.hmacSha256(secret, t + "." + rawBody);
-        if (t == null || !Hashing.constantTimeEquals(expected, v1)) {
-            return reject(null, null, null, 401, "INVALID_SIGNATURE", "Assinatura inválida: corpo alterado ou segredo errado");
-        }
-        long age = Math.abs(Instant.now().getEpochSecond() - Long.parseLong(t));
-        if (age > 300) return reject(null, null, null, 401, "EXPIRED_SIGNATURE", "Assinatura fora da janela de 5 minutos (replay?)");
+        return handle("payflow", rawBody, signatureHeader == null ? Map.of() : Map.of("psp-signature", signatureHeader));
+    }
 
-        JsonNode ev;
+    /**
+     * @param provider de qual PSP veio (rota /webhooks/{provider}); a ACL verifica a assinatura no formato dele
+     *                 e traduz o evento para o vocabulário do domínio. Daqui para baixo, o código é o mesmo para todos.
+     */
+    public Result handle(String provider, String rawBody, Map<String, String> headers) {
+        // 1. Assinatura e tradução (camada anticorrupção)
+        InboundWebhook ev;
         try {
-            ev = om.readTree(rawBody);
-        } catch (Exception e) {
-            return reject(null, null, null, 400, "MALFORMED", "JSON inválido");
+            ev = gateway.verifyWebhook(provider, rawBody, headers);
+        } catch (InboundWebhook.Rejected e) {
+            return reject(null, null, null, e.httpStatus(), e.code(), gateway.displayName(provider) + ": " + e.getMessage());
+        } catch (PspExceptions.Rejected e) {
+            return reject(null, null, null, 404, "UNKNOWN_PROVIDER", e.getMessage());
         }
-        String eventId = ev.path("id").asText();
-        String type = ev.path("type").asText();
-        JsonNode data = ev.path("data");
-        String reference = data.path("reference").asText(null);
-        String chargeId = data.path("chargeId").asText(null);
+        String eventId = ev.eventId();
+        String type = ev.originalType();
+        String reference = ev.reference();
+        String chargeId = ev.chargeId();
 
         // 2. Referência, valor e moeda
         Optional<PaymentIntent> maybe = Optional.empty();
@@ -85,8 +83,8 @@ public class WebhookService {
         }
         if (maybe.isEmpty()) return reject(eventId, type, reference, 422, "UNKNOWN_REFERENCE", "Referência desconhecida: " + reference);
         PaymentIntent intent = maybe.get();
-        long amount = data.path("amountCents").asLong(-1);
-        String currency = data.path("currency").asText("");
+        long amount = ev.amountCents();
+        String currency = ev.currency();
         if (amount != intent.amountCents() || !currency.equals(intent.currency())) {
             return reject(eventId, type, reference, 422, "AMOUNT_MISMATCH",
                     "Valor/moeda divergentes: webhook " + amount + " " + currency + " ≠ intent " + intent.amountCents() + " " + intent.currency());
@@ -102,7 +100,7 @@ public class WebhookService {
             if (inserted == 0) {
                 receipt(eventId, type, reference, "DUPLICATE", "evento já processado");
                 metrics.webhook("duplicate");
-                timeline.event("WEBHOOK_DUPLICATE", "payments").flow("psp>payments>postgres").order(intent.orderId()).eventId(eventId)
+                timeline.event("WEBHOOK_DUPLICATE", "payments").flow("psp>acl>payments>postgres").order(intent.orderId()).eventId(eventId)
                         .title("Webhook duplicado ignorado: " + type)
                         .detail("event_id " + eventId + " já está em webhook_events (UNIQUE). Respondemos 200 para o PSP parar de reenviar.").emit();
                 return new Result(200, "DUPLICATE", "Evento já processado");
@@ -110,15 +108,16 @@ public class WebhookService {
         }
         receipt(eventId, type, reference, "RECEIVED", null);
         metrics.webhook("received");
-        timeline.event("WEBHOOK_RECEIVED", "payments").flow("psp>payments").order(intent.orderId()).eventId(eventId)
-                .title("Webhook recebido: " + type)
-                .detail("assinatura válida · valor e moeda conferidos · intent " + intent.status()
+        timeline.event("WEBHOOK_RECEIVED", "payments").flow("psp>acl>payments").order(intent.orderId()).eventId(eventId)
+                .title("Webhook " + gateway.displayName(provider) + " recebido: " + type)
+                .detail("assinatura " + gateway.displayName(provider) + " válida · traduzido para " + ev.kind()
+                        + " · · valor e moeda conferidos · intent " + intent.status()
                         + (idem ? "" : " · SEM deduplicação (modo vulnerável)")).emit();
 
         String result;
         try {
             // 4. Máquina de estados sem regressão
-            String target = PaymentStatus.fromPspEvent(type);
+            String target = PaymentStatus.fromWebhook(ev.kind());
             PaymentIntent current = intents.get(intent.id());
             if (target != null && idem && PaymentStatus.rank(target) < PaymentStatus.rank(current.status())) {
                 result = "IGNORED_REGRESSION";
@@ -126,13 +125,13 @@ public class WebhookService {
                         .title("Evento fora de ordem ignorado: " + type)
                         .detail("Intent já está " + current.status() + "; aplicar " + target + " seria regressão de estado.").emit();
             } else {
-                result = switch (type) {
-                    case "charge.succeeded" -> payments.confirmCharge(intent.id(), chargeId, "webhook") ? "APPLIED" : "NO_EFFECT";
-                    case "charge.failed" -> payments.failCharge(intent.id(), "RECUSADO_PELO_PSP", "webhook") ? "APPLIED" : "NO_EFFECT";
-                    case "charge.processing" -> processing(intent, idem);
-                    case "refund.succeeded" -> payments.confirmRefundByCharge(chargeId, data.path("refundId").asText(), "webhook")
-                            ? "APPLIED" : "NO_EFFECT";
-                    default -> "IGNORED_TYPE";
+                String source = "webhook " + gateway.displayName(provider);
+                result = switch (ev.kind()) {
+                    case PAYMENT_SUCCEEDED -> payments.confirmCharge(intent.id(), chargeId, source) ? "APPLIED" : "NO_EFFECT";
+                    case PAYMENT_FAILED -> payments.failCharge(intent.id(), "RECUSADO_PELO_PSP", source) ? "APPLIED" : "NO_EFFECT";
+                    case PAYMENT_PROCESSING -> processing(intent, idem);
+                    case REFUND_SUCCEEDED -> payments.confirmRefundByCharge(chargeId, ev.refundId(), source) ? "APPLIED" : "NO_EFFECT";
+                    case UNKNOWN -> "IGNORED_TYPE";
                 };
             }
         } catch (RuntimeException e) {
@@ -161,7 +160,7 @@ public class WebhookService {
     private Result reject(String eventId, String type, String reference, int status, String code, String message) {
         receipt(eventId, type, reference, code, message);
         metrics.webhook("rejected");
-        timeline.event("WEBHOOK_REJECTED", "payments").flow("psp>payments").eventId(eventId).error()
+        timeline.event("WEBHOOK_REJECTED", "payments").flow("psp>acl>payments").eventId(eventId).error()
                 .title("Webhook rejeitado (" + code + ")").detail(message).emit();
         return new Result(status, code, message);
     }

@@ -12,6 +12,8 @@ public final class Scenarios {
                            Map<String, Object> psp, List<String> steps) {}
 
     public static final Map<String, Scenario> ALL = new LinkedHashMap<>();
+    /** Pseudo-configuração: aplicada no Flagsmith (porcentagem do NovaPay), não em lab_settings. */
+    public static final String NOVAPAY_PERCENT = "flagsmith.novapay_percent";
 
     private static void add(Scenario s) {
         ALL.put(s.id(), s);
@@ -97,5 +99,24 @@ public final class Scenarios {
                 List.of("Lia: Comprar → timeout (PSP cobrou, resposta e webhook perdidos)", "Aguarde 10 s: a reserva expira",
                         "Rafa: Comprar → confirmado", "Rodar reconciliação → descobre a cobrança da Lia → estorno → timeout",
                         "Rodar reconciliação de novo → estorno confirmado com a mesma chave")));
+        add(new Scenario("lab12-rollout", "LAB 12", "ACL + Flagsmith: rollout de um novo PSP",
+                "O NovaPay tem outro contrato (decimal em string, AUTHORIZED/REFUSED, 429, outro webhook). A ACL traduz; o Flagsmith decide a porcentagem.",
+                Map.of(NOVAPAY_PERCENT, "50"), Map.of(),
+                List.of("Painel ACL: veja para qual PSP Lia e Rafa iriam com 50%", "Compre com os dois e veja as cobranças por provedor no Financeiro",
+                        "Mova para 100% e 0%: o mesmo cliente sempre cai no mesmo lado", "Desligue a flag (kill switch): todos voltam ao PayFlow",
+                        "Ligue “Flagsmith fora do ar”: o checkout segue no provedor padrão")));
+        add(new Scenario("lab12-bug", "LAB 12", "Retry em OUTRO PSP: cobrança dupla (vulnerável)",
+                "Roteamento avaliado a cada tentativa. O rollout muda durante um timeout e o retry vai para o NovaPay: a chave do PayFlow não protege.",
+                Map.of(NOVAPAY_PERCENT, "0", S.PSP_STICKY, "false", S.RECON_AUTO, "false"),
+                Map.of("chargeMode", "DROP", "chargeModeOnce", true, "webhookMode", "DROP"),
+                List.of("Lia: Comprar → timeout no PayFlow (ele cobrou, resposta e webhook perdidos)", "Painel ACL: NovaPay 100%",
+                        "Lia: Pagar novamente → vai ao NovaPay, mesma chave pi_… em OUTRO PSP → segunda cobrança",
+                        "Financeiro: R$ 200 nos PSPs × R$ 100 no ledger", "Rodar reconciliação → estorno no PayFlow")));
+        add(new Scenario("lab12-fix", "LAB 12", "Retry em OUTRO PSP (corrigido)",
+                "O provedor é gravado no Payment Intent na primeira tentativa. Mudar o rollout afeta só pagamentos novos.",
+                Map.of(NOVAPAY_PERCENT, "0", S.PSP_STICKY, "true", S.RECON_AUTO, "false"),
+                Map.of("chargeMode", "DROP", "chargeModeOnce", true, "webhookMode", "DROP"),
+                List.of("Lia: Comprar → timeout no PayFlow", "Painel ACL: NovaPay 100%",
+                        "Lia: Pagar novamente → “Provedor mantido: PayFlow” → mesma chave, mesma cobrança", "Rafa: Comprar → já vai ao NovaPay")));
     }
 }

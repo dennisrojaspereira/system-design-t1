@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { post, put, type Overview, type TimelineEvent } from './api'
 import { usePoll, useTimeline } from './hooks'
+import AclPanel, { AclControls } from './components/AclPanel'
 import Architecture from './components/Architecture'
 import Events from './components/Events'
 import FaultPanel from './components/FaultPanel'
@@ -15,13 +16,13 @@ import Timeline from './components/Timeline'
 import { Card, cx } from './components/ui'
 
 const TABS = [
-  ['lab', 'Laboratório'], ['scenarios', 'Cenários'], ['finance', 'Financeiro'], ['events', 'Eventos & Kafka'],
+  ['lab', 'Laboratório'], ['scenarios', 'Cenários'], ['finance', 'Financeiro'], ['acl', 'ACL · PSPs'], ['events', 'Eventos & Kafka'],
   ['sagas', 'Sagas'], ['inspector', 'Inspetor de dados'], ['mobile', 'Mobile & Flags'], ['release', 'Release train'],
 ] as const
 type Tab = typeof TABS[number][0]
 
 const LINKS = [
-  ['Grafana', 'http://localhost:3004'], ['Jaeger', 'http://localhost:16694'], ['Kafka UI', 'http://localhost:8086'], ['Prometheus', 'http://localhost:9194'],
+  ['Grafana', 'http://localhost:3004'], ['Flagsmith', 'http://localhost:8096'], ['Jaeger', 'http://localhost:16694'], ['Kafka UI', 'http://localhost:8086'], ['Prometheus', 'http://localhost:9194'],
 ]
 
 export default function App() {
@@ -74,7 +75,10 @@ export default function App() {
       <main className="flex-1 p-4">
         {tab === 'lab' && (
           <div className="grid grid-cols-12 gap-4">
-            <div className="col-span-12 xl:col-span-3"><Store overview={overview} refresh={refresh} sagaMode={sagaMode} setSagaMode={setSagaMode} /></div>
+            <div className="col-span-12 flex flex-col gap-4 xl:col-span-3">
+              <Store overview={overview} refresh={refresh} sagaMode={sagaMode} setSagaMode={setSagaMode} />
+              <Card title="ACL · PSPs" subtitle="Flagsmith decide qual PSP atende cada cliente"><AclControls compact /></Card>
+            </div>
             <div className="col-span-12 flex flex-col gap-4 xl:col-span-6">
               <Card title="Arquitetura em tempo real" subtitle="Componentes acendem com os eventos reais da linha do tempo"
                 right={last && <span className="max-w-72 truncate text-xs text-slate-400">{last.title}</span>}>
@@ -91,6 +95,7 @@ export default function App() {
         )}
         {tab === 'scenarios' && <Scenarios onApplied={() => { refresh(); setTab('lab') }} />}
         {tab === 'finance' && <Finance />}
+        {tab === 'acl' && <AclPanel />}
         {tab === 'events' && <Events />}
         {tab === 'sagas' && <Sagas />}
         {tab === 'inspector' && <Inspector />}

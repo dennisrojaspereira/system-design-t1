@@ -97,4 +97,14 @@ techshop:
   psp:
     base-url: ${PSP_URL:http://localhost:8085}
     webhook-secret: ${PSP_WEBHOOK_SECRET:whsec_techshop_lab_local}
+    # Segundo provedor (NovaPay), atrás da mesma camada anticorrupção. Mesmo processo fake-psp, outro contrato.
+    novapay-base-url: ${NOVAPAY_URL:${techshop.psp.base-url}/novapay/v2}
+    novapay-webhook-secret: ${NOVAPAY_WEBHOOK_SECRET:nps_techshop_lab_local}
+  # Flagsmith decide qual PSP atende cada cliente (flag multivariada psp_provider). Vazio = desligado (provedor padrão).
+  flagsmith:
+    url: ${FLAGSMITH_URL:}
+    environment-key: ${FLAGSMITH_ENVIRONMENT_KEY:}
+    bootstrap: ${FLAGSMITH_BOOTSTRAP:true}
+    admin-email: ${FLAGSMITH_ADMIN_EMAIL:professor@techshop.local}
+    admin-password: ${FLAGSMITH_ADMIN_PASSWORD:Aula04-Lab!2026}
   ci-reports-dir: ${CI_REPORTS_DIR:../ci-reports}

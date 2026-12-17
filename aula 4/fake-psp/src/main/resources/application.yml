@@ -37,4 +37,7 @@ logging:
 psp:
   webhook-url: ${WEBHOOK_URL:http://localhost:8084/webhooks/psp}
   webhook-secret: ${PSP_WEBHOOK_SECRET:whsec_techshop_lab_local}
+  novapay:
+    webhook-url: ${NOVAPAY_WEBHOOK_URL:http://localhost:8084/webhooks/novapay}
+    webhook-secret: ${NOVAPAY_WEBHOOK_SECRET:nps_techshop_lab_local}
   admin-enabled: ${ADMIN_ENABLED:true}

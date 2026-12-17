@@ -1,7 +1,8 @@
 package br.com.technapratica.techshop.observability;
 
 import br.com.technapratica.techshop.reconciliation.ReconciliationService;
-import br.com.technapratica.techshop.payments.PspClient;
+import br.com.technapratica.techshop.payments.acl.GatewayCharge;
+import br.com.technapratica.techshop.payments.acl.PaymentGateway;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -17,10 +18,10 @@ public class MetricsRefresher {
     private final JdbcTemplate jdbc;
     private final LabMetrics metrics;
     private final ReconciliationService reconciliation;
-    private final PspClient psp;
+    private final PaymentGateway psp;
     private final boolean enabled;
 
-    public MetricsRefresher(JdbcTemplate jdbc, LabMetrics metrics, ReconciliationService reconciliation, PspClient psp,
+    public MetricsRefresher(JdbcTemplate jdbc, LabMetrics metrics, ReconciliationService reconciliation, PaymentGateway psp,
                             @Value("${techshop.jobs.enabled}") boolean enabled) {
         this.jdbc = jdbc;
         this.metrics = metrics;
@@ -49,7 +50,7 @@ public class MetricsRefresher {
             metrics.financialDivergences.set(div.size());
             metrics.divergenceAmountCents.set(div.stream().mapToLong(d -> Math.abs(((Number) d.get("differenceCents")).longValue())).sum());
             Map<String, Integer> approvedByRef = new HashMap<>();
-            for (PspClient.PspCharge c : psp.allCharges()) {
+            for (GatewayCharge c : psp.allCharges()) {
                 if ("APPROVED".equals(c.status())) approvedByRef.merge(c.reference(), 1, Integer::sum);
             }
             metrics.pspDuplicateCharges.set(approvedByRef.values().stream().filter(n -> n > 1).count());

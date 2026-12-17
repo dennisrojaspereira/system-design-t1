@@ -36,13 +36,14 @@ public final class PaymentStatus {
     }
 
     /** Status que um evento do PSP quer aplicar. */
-    public static String fromPspEvent(String type) {
-        return switch (type) {
-            case "charge.processing" -> PROCESSING;
-            case "charge.succeeded" -> SUCCEEDED;
-            case "charge.failed" -> FAILED;
-            case "refund.succeeded" -> REFUNDED;
-            default -> null;
+    /** Estado-alvo de um webhook já traduzido pela ACL (independe do provedor). */
+    public static String fromWebhook(br.com.technapratica.techshop.payments.acl.InboundWebhook.Kind kind) {
+        return switch (kind) {
+            case PAYMENT_PROCESSING -> PROCESSING;
+            case PAYMENT_SUCCEEDED -> SUCCEEDED;
+            case PAYMENT_FAILED -> FAILED;
+            case REFUND_SUCCEEDED -> REFUNDED;
+            case UNKNOWN -> null;
         };
     }
 }

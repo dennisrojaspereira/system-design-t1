@@ -48,7 +48,7 @@ export interface Wallet { customer_id: string; name: string; balance_cents: numb
 export interface OrderRow {
   id: string; customer_id: string; sku: string; amount_cents: number; status: string; cancel_reason?: string
   saga_mode: string; checkout_version: string; correlation_id: string; created_at: string; intent_id?: string
-  payment_status?: string; psp_charge_id?: string; attempts: number; reservation_status?: string
+  payment_status?: string; psp_charge_id?: string; psp_provider?: string | null; attempts: number; reservation_status?: string
   reservation_expires_at?: string; saga_status?: string; saga_step?: string
 }
 export interface Overview {

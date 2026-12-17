@@ -19,5 +19,8 @@ public final class S {
     public static final String ANALYTICS_DELAY = "analytics.delay_ms";
     public static final String ANALYTICS_PAUSED = "analytics.paused";
     public static final String LEDGER_FAIL = "ledger.fail_consumer";
+    public static final String PSP_DEFAULT_PROVIDER = "psp.default_provider";   // payflow | novapay: sem Flagsmith, ou flag desligada
+    public static final String FLAGSMITH_DOWN = "flagsmith.simulate_down";      // true = roteador trata o Flagsmith como fora do ar
+    public static final String PSP_STICKY = "psp.sticky_routing";               // true = provedor fixo no Payment Intent (corrigido)
     public static final String LEGACY_TRANSLATION = "mobile.legacy_translation";
 }

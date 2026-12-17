@@ -16,7 +16,8 @@ public class IntentRepository {
             rs.getObject("id", UUID.class), rs.getObject("order_id", UUID.class), rs.getString("customer_id"),
             rs.getLong("amount_cents"), rs.getString("currency"), rs.getString("status"),
             rs.getString("psp_idempotency_key"), rs.getString("psp_charge_id"), rs.getString("last_error"),
-            rs.getString("checkout_version"), rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant());
+            rs.getString("checkout_version"), rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant(),
+            rs.getString("psp_provider"));
 
     private final JdbcTemplate jdbc;
 

@@ -1,7 +1,8 @@
 package br.com.technapratica.techshop.reconciliation;
 
 import br.com.technapratica.techshop.ledger.LedgerService;
-import br.com.technapratica.techshop.payments.PspClient;
+import br.com.technapratica.techshop.payments.acl.GatewayCharge;
+import br.com.technapratica.techshop.payments.acl.PaymentGateway;
 import br.com.technapratica.techshop.wallet.WalletService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,11 +19,11 @@ import java.util.Map;
 public class FinanceController {
     private final WalletService wallets;
     private final LedgerService ledger;
-    private final PspClient psp;
+    private final PaymentGateway psp;
     private final ReconciliationService reconciliation;
     private final JdbcTemplate jdbc;
 
-    public FinanceController(WalletService wallets, LedgerService ledger, PspClient psp, ReconciliationService reconciliation, JdbcTemplate jdbc) {
+    public FinanceController(WalletService wallets, LedgerService ledger, PaymentGateway psp, ReconciliationService reconciliation, JdbcTemplate jdbc) {
         this.wallets = wallets;
         this.ledger = ledger;
         this.psp = psp;
@@ -39,7 +40,7 @@ public class FinanceController {
         m.put("ledger", ledger.health());
         m.put("transactions", ledger.transactions(30));
         try {
-            List<PspClient.PspCharge> charges = psp.allCharges();
+            List<GatewayCharge> charges = psp.allCharges();
             m.put("pspCharges", charges);
             m.put("pspRefunds", psp.allRefunds());
             m.put("divergences", reconciliation.divergences());

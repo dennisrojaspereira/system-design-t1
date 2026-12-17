@@ -94,6 +94,8 @@ services:
       DB_URL: jdbc:postgresql://psp-db:5432/psp
       WEBHOOK_URL: http://backend:8080/webhooks/psp
       PSP_WEBHOOK_SECRET: whsec_techshop_lab_local
+      NOVAPAY_WEBHOOK_URL: http://backend:8080/webhooks/novapay
+      NOVAPAY_WEBHOOK_SECRET: nps_techshop_lab_local
       OTLP_ENDPOINT: http://jaeger:4318/v1/traces
       LOG_FORMAT: ecs
       ADMIN_ENABLED: "true"
@@ -119,6 +121,11 @@ services:
       KAFKA_BOOTSTRAP: kafka:9092
       PSP_URL: http://fake-psp:8080
       PSP_WEBHOOK_SECRET: whsec_techshop_lab_local
+      NOVAPAY_WEBHOOK_SECRET: nps_techshop_lab_local
+      # Sem depends_on de propósito: se o Flagsmith demorar ou cair, o roteador usa o provedor padrão.
+      FLAGSMITH_URL: http://flagsmith:8000
+      FLAGSMITH_ADMIN_EMAIL: professor@techshop.local
+      FLAGSMITH_ADMIN_PASSWORD: Aula04-Lab!2026
       OTLP_ENDPOINT: http://jaeger:4318/v1/traces
       LOG_FORMAT: ecs
       LAB_ENABLED: "true"          # perfil local: endpoints de falha e reset
@@ -174,6 +181,45 @@ services:
     mem_limit: 300m
     logging: *logging
 
+  # Flagsmith self-hosted: decide, por porcentagem, qual PSP atende cada cliente (ACL de pagamentos).
+  flagsmith-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: flagsmith
+      POSTGRES_USER: flagsmith
+      POSTGRES_PASSWORD: flagsmith
+    volumes: ["flagsmithdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flagsmith"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    mem_limit: 192m
+    logging: *logging
+
+  flagsmith:
+    image: flagsmith/flagsmith:2.170
+    environment:
+      DATABASE_URL: postgresql://flagsmith:flagsmith@flagsmith-db:5432/flagsmith
+      DJANGO_ALLOWED_HOSTS: "*"
+      DJANGO_SECRET_KEY: aula04-flagsmith-local-only
+      ENABLE_ADMIN_ACCESS_USER_PASS: "true"
+      DISABLE_ANALYTICS_FEATURES: "true"
+      ENABLE_TELEMETRY: "false"
+      PREVENT_SIGNUP: "false"
+      GUNICORN_WORKERS: "2"
+      TASK_RUN_METHOD: SYNCHRONOUSLY
+    ports: ["${AULA04_FLAGSMITH_PORT:-8096}:8000"]
+    depends_on:
+      flagsmith-db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    mem_limit: 700m
+    logging: *logging
+
   jaeger:
     image: jaegertracing/jaeger:2.10.0
     ports: ["${AULA04_JAEGER_PORT:-16694}:16686"]
@@ -181,6 +227,7 @@ services:
     logging: *logging
 
 volumes:
+  flagsmithdata:
   pgdata:
   pspdata:
   kafkadata:

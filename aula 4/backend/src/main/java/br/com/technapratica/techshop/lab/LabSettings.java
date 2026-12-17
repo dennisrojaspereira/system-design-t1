@@ -30,6 +30,9 @@ public class LabSettings {
         d.put(S.ANALYTICS_PAUSED, "false");
         d.put(S.LEDGER_FAIL, "false");
         d.put(S.LEGACY_TRANSLATION, "true");
+        d.put(S.PSP_DEFAULT_PROVIDER, "payflow");
+        d.put(S.PSP_STICKY, "true");
+        d.put(S.FLAGSMITH_DOWN, "false");
         DEFAULTS = Collections.unmodifiableMap(d);
     }
 

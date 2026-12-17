@@ -3,6 +3,7 @@ package br.com.technapratica.techshop.lab;
 import br.com.technapratica.techshop.events.KafkaOps;
 import br.com.technapratica.techshop.inventory.RaceGate;
 import br.com.technapratica.techshop.ledger.LedgerService;
+import br.com.technapratica.techshop.flags.FlagsmithClient;
 import br.com.technapratica.techshop.payments.PspClient;
 import br.com.technapratica.techshop.shared.Tx;
 import org.slf4j.Logger;
@@ -34,10 +35,11 @@ public class LabResetService implements ApplicationRunner {
     private final RaceGate race;
     private final KafkaOps kafka;
     private final PspClient psp;
+    private final FlagsmithClient flagsmith;
     private final Tx tx;
 
     public LabResetService(JdbcTemplate jdbc, LedgerService ledger, LabSettings settings, Timeline timeline, RaceGate race,
-                           KafkaOps kafka, PspClient psp, Tx tx) {
+                           KafkaOps kafka, PspClient psp, FlagsmithClient flagsmith, Tx tx) {
         this.jdbc = jdbc;
         this.ledger = ledger;
         this.settings = settings;
@@ -45,6 +47,7 @@ public class LabResetService implements ApplicationRunner {
         this.race = race;
         this.kafka = kafka;
         this.psp = psp;
+        this.flagsmith = flagsmith;
         this.tx = tx;
     }
 
@@ -71,6 +74,13 @@ public class LabResetService implements ApplicationRunner {
         seed();
         settings.reload();
         race.clear();
+        if (includeExternal && flagsmith.adminReady()) {
+            try {
+                flagsmith.setRollout(0.0, true);   // todos no PayFlow, flag ligada
+            } catch (Exception e) {
+                log.warn("Flagsmith não respondeu ao reset: {}", e.getMessage());
+            }
+        }
         if (includeExternal) {
             try {
                 kafka.resumeAnalyticsQuietly();

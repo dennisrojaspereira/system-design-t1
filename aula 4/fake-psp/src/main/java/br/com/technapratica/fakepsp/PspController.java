@@ -20,7 +20,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * API "pública" do PSP. Idempotency-Key: a mesma chave devolve a MESMA cobrança (replayed=true),
+ * API "pública" do PSP PayFlow (/v1). O NovaPay, outro provedor com outro contrato, está em {@link NovaPayController}.
+ * Os dois gravam nas mesmas tabelas, separados pela coluna provider. Idempotency-Key: a mesma chave devolve a MESMA cobrança (replayed=true),
  * nunca cria outra. Mesma chave com conteúdo diferente → 422.
  */
 @RestController
@@ -47,7 +48,7 @@ public class PspController {
         String fingerprint = sha256(reference + "|" + amount + "|" + currency + "|" + customer);
 
         if (key != null) {
-            List<Map<String, Object>> existing = jdbc.queryForList("select * from charges where idempotency_key = ?", key);
+            List<Map<String, Object>> existing = jdbc.queryForList("select * from charges where idempotency_key = ? and provider = 'payflow'", key);
             if (!existing.isEmpty()) return replay(existing.get(0), fingerprint);
         }
         String mode = settings.consume("chargeMode", "chargeModeOnce");
@@ -59,12 +60,12 @@ public class PspController {
         String status = "DECLINE".equals(mode) ? "DECLINED" : "APPROVED";
         try {
             jdbc.update("""
-                    insert into charges(id, idempotency_key, fingerprint, reference, customer, amount_cents, currency, status, description)
-                    values (?,?,?,?,?,?,?,?,?)
+                    insert into charges(id, idempotency_key, fingerprint, reference, customer, amount_cents, currency, status, description, provider)
+                    values (?,?,?,?,?,?,?,?,?, 'payflow')
                     """, id, key, fingerprint, reference, customer, amount, currency, status, body.get("description"));
         } catch (DuplicateKeyException e) {
             // Duas requisições com a mesma chave ao mesmo tempo: a UNIQUE decide, a segunda devolve a primeira.
-            return replay(jdbc.queryForList("select * from charges where idempotency_key = ?", key).get(0), fingerprint);
+            return replay(jdbc.queryForList("select * from charges where idempotency_key = ? and provider = 'payflow'", key).get(0), fingerprint);
         }
         Map<String, Object> charge = jdbc.queryForMap("select * from charges where id = ?", id);
         log.info("cobrança {} {} para {} ({} centavos) modo={}", id, status, reference, amount, mode);
@@ -88,8 +89,8 @@ public class PspController {
     @GetMapping("/v1/charges")
     public List<Map<String, Object>> charges(@RequestParam(required = false) String reference) {
         List<Map<String, Object>> rows = reference == null
-                ? jdbc.queryForList("select * from charges order by created_at")
-                : jdbc.queryForList("select * from charges where reference = ? order by created_at", reference);
+                ? jdbc.queryForList("select * from charges where provider = 'payflow' order by created_at")
+                : jdbc.queryForList("select * from charges where provider = 'payflow' and reference = ? order by created_at", reference);
         return rows.stream().map(r -> view(r, false)).toList();
     }
 
@@ -99,7 +100,7 @@ public class PspController {
         String chargeId = String.valueOf(body.get("chargeId"));
         long amount = ((Number) body.get("amountCents")).longValue();
         if (key != null) {
-            List<Map<String, Object>> existing = jdbc.queryForList("select * from refunds where idempotency_key = ?", key);
+            List<Map<String, Object>> existing = jdbc.queryForList("select * from refunds where idempotency_key = ? and provider = 'payflow'", key);
             if (!existing.isEmpty()) {
                 log.info("replay do estorno {} pela Idempotency-Key", existing.get(0).get("id"));
                 return ResponseEntity.ok().header("Idempotent-Replayed", "true").body(refundView(existing.get(0), true));
@@ -107,7 +108,7 @@ public class PspController {
         }
         String mode = settings.consume("refundMode", "refundModeOnce");
         if ("UNAVAILABLE".equals(mode)) return ResponseEntity.status(503).body(Map.of("error", "SERVICE_UNAVAILABLE"));
-        List<Map<String, Object>> charges = jdbc.queryForList("select * from charges where id = ?", chargeId);
+        List<Map<String, Object>> charges = jdbc.queryForList("select * from charges where id = ? and provider = 'payflow'", chargeId);
         if (charges.isEmpty()) return ResponseEntity.status(404).body(Map.of("error", "CHARGE_NOT_FOUND"));
         Map<String, Object> charge = charges.get(0);
         long refunded = ((Number) charge.get("refunded_cents")).longValue();
@@ -116,11 +117,11 @@ public class PspController {
         }
         String id = "rf_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         try {
-            jdbc.update("insert into refunds(id, idempotency_key, charge_id, amount_cents, status) values (?,?,?,?, 'SUCCEEDED')",
+            jdbc.update("insert into refunds(id, idempotency_key, charge_id, amount_cents, status, provider) values (?,?,?,?, 'SUCCEEDED', 'payflow')",
                     id, key, chargeId, amount);
         } catch (DuplicateKeyException e) {
             return ResponseEntity.ok().header("Idempotent-Replayed", "true")
-                    .body(refundView(jdbc.queryForList("select * from refunds where idempotency_key = ?", key).get(0), true));
+                    .body(refundView(jdbc.queryForList("select * from refunds where idempotency_key = ? and provider = 'payflow'", key).get(0), true));
         }
         jdbc.update("update charges set refunded_cents = refunded_cents + ? where id = ?", amount, chargeId);
         Map<String, Object> refund = jdbc.queryForMap("select * from refunds where id = ?", id);
@@ -133,8 +134,8 @@ public class PspController {
     @GetMapping("/v1/refunds")
     public List<Map<String, Object>> refunds(@RequestParam(required = false) String chargeId) {
         List<Map<String, Object>> rows = chargeId == null
-                ? jdbc.queryForList("select * from refunds order by created_at")
-                : jdbc.queryForList("select * from refunds where charge_id = ? order by created_at", chargeId);
+                ? jdbc.queryForList("select * from refunds where provider = 'payflow' order by created_at")
+                : jdbc.queryForList("select * from refunds where provider = 'payflow' and charge_id = ? order by created_at", chargeId);
         return rows.stream().map(r -> refundView(r, false)).toList();
     }
 

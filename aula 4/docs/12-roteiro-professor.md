@@ -75,6 +75,16 @@ aba **Cenários**, que aplica as configurações certas e volta para a aba Labor
 * **Esperado:** Lia R$ 500, Rafa R$ 400, lojista R$ 100, divergências 0.
 * **NFR:** “o dinheiro sempre fecha” mesmo com timeouts em cascata.
 
+### LAB 12 · ACL com dois PSPs e rollout pelo Flagsmith — 12 min
+* **Explicar:** o NovaPay tem outro contrato (decimal em string, recusa com HTTP 200, 429, outro webhook). A ACL traduz; o domínio não muda. O Flagsmith decide a porcentagem por cliente.
+* **Pergunta:** “o NovaPay respondeu HTTP 200. O pagamento foi aprovado?” e depois “a Idempotency-Key do PayFlow protege um retry no NovaPay?”
+* **Botões:** Cenários → LAB 12 rollout → aba **ACL · PSPs**: tabela do contrato; mova 0% → 50% → 100%; desligue a flag; ligue “Simular Flagsmith fora do ar”. Compre carregadores com Lia e Rafa e veja o selo do PSP no pedido.
+* **Falha:** LAB 12 vulnerável → Lia **Comprar** (timeout no PayFlow) → **100%** → **Pagar novamente** → tentativa em vermelho na aba ACL, R$ 200 nos PSPs no Financeiro → **Rodar reconciliação** → estorno no PayFlow.
+* **Correção:** LAB 12 corrigido → “Provedor mantido: PayFlow” na linha do tempo; uma cobrança.
+* **Tabelas:** `payment_attempts` (`psp_provider`, `routing_source`), `payment_intents.psp_provider`; no PSP, `charges.provider`.
+* **Flagsmith:** http://localhost:8096, flag `psp_provider` (mesma mudança feita pela interface do Flagsmith).
+* **NFR:** extensibilidade (novo PSP sem mudar o domínio), disponibilidade (fallback), nenhuma cobrança duplicada.
+
 ### Extra · Flags, mobile e release train — 10 min
 * Aba Mobile & Flags: rollout de `checkout_v2` 0 → 60% (só a Lia recebe: bucket 51 × 68), kill switch, app 1.4 × 2.1, desligar a tradução legada.
 * PSP indisponível uma vez + v2 ligada → retry automático e CONFIRMED; com kill switch → PAYMENT_PENDING.

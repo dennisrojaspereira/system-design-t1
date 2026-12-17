@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { post, raw, uid, type OrderRow, type Overview } from '../api'
 import { Button, Card, cx, money, short, Status } from './ui'
+import { ProviderBadge } from './AclPanel'
 
 const CUSTOMERS = [
   { id: 'lia', name: 'Lia', color: 'from-emerald-400 to-cyan-400' },
@@ -154,6 +155,7 @@ function CustomerCard({ customer, overview, refresh, sagaMode }: {
             <span className="text-slate-400">Pedido</span><span className="font-mono text-xs text-cyan-200">{short(order.id)}</span>
             <Status value={order.status} />
             <span className="text-slate-400">pagamento</span><Status value={order.payment_status ?? 'sem pagamento'} />
+            {order.psp_provider && <ProviderBadge provider={order.psp_provider} />}
             {order.attempts > 0 && <span className="text-xs text-slate-400">{order.attempts} tentativa(s)</span>}
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-400">

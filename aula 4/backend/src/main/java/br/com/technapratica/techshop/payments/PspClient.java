@@ -1,9 +1,7 @@
 package br.com.technapratica.techshop.payments;
 
 import br.com.technapratica.techshop.lab.LabSettings;
-import br.com.technapratica.techshop.lab.S;
 import br.com.technapratica.techshop.shared.Correlation;
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,24 +20,17 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
-/** Cliente HTTP do fake-psp. O timeout de leitura vem da configuração do laboratório (psp.timeout_ms). */
+/**
+ * API de ADMINISTRAÇÃO do processo fake-psp (painel de falhas, inspetor, reenvio de webhooks, reset).
+ * Cobranças e estornos NÃO passam por aqui: vão pela camada anticorrupção ({@code payments.acl.PaymentGateway}).
+ */
 @Component
 public class PspClient {
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PspCharge(String id, String reference, String customer, long amountCents, String currency,
-                            String status, String idempotencyKey, String createdAt, boolean replayed, long refundedCents) {}
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PspRefund(String id, String chargeId, long amountCents, String status, String idempotencyKey,
-                            String createdAt, boolean replayed) {}
 
     private final RestClient.Builder builder;
     private final ObjectMapper om;
     private final LabSettings settings;
     private final String baseUrl;
-    private volatile int clientTimeout = -1;
-    private volatile RestClient client;
     private final RestClient queryClient;
 
     public PspClient(RestClient.Builder builder, ObjectMapper om, LabSettings settings,
@@ -57,60 +48,6 @@ public class PspClient {
         JdkClientHttpRequestFactory f = new JdkClientHttpRequestFactory(http);
         f.setReadTimeout(Duration.ofMillis(timeoutMs));
         return builder.clone().baseUrl(baseUrl).requestFactory(f).build();
-    }
-
-    private RestClient paymentClient() {
-        int t = settings.integer(S.PSP_TIMEOUT_MS);
-        if (t != clientTimeout || client == null) {
-            synchronized (this) {
-                if (t != clientTimeout || client == null) {
-                    client = build(t);
-                    clientTimeout = t;
-                }
-            }
-        }
-        return client;
-    }
-
-    public PspCharge charge(String idempotencyKey, Map<String, Object> body) {
-        return call(() -> paymentClient().post().uri("/v1/charges")
-                .header("Idempotency-Key", idempotencyKey)
-                .header(Correlation.HEADER, Correlation.currentOrNew())
-                .body(body)
-                .exchange((req, res) -> {
-                    int s = res.getStatusCode().value();
-                    String text = StreamUtils.copyToString(res.getBody(), StandardCharsets.UTF_8);
-                    if (s == 200 || s == 201 || s == 402) return om.readValue(text, PspCharge.class);
-                    if (s >= 500) throw new PspExceptions.Unavailable("HTTP " + s);
-                    throw new PspExceptions.Rejected("HTTP " + s + ": " + text);
-                }));
-    }
-
-    public PspRefund refund(String idempotencyKey, String chargeId, long amountCents) {
-        return call(() -> paymentClient().post().uri("/v1/refunds")
-                .header("Idempotency-Key", idempotencyKey)
-                .header(Correlation.HEADER, Correlation.currentOrNew())
-                .body(Map.of("chargeId", chargeId, "amountCents", amountCents))
-                .exchange((req, res) -> {
-                    int s = res.getStatusCode().value();
-                    String text = StreamUtils.copyToString(res.getBody(), StandardCharsets.UTF_8);
-                    if (s == 200 || s == 201) return om.readValue(text, PspRefund.class);
-                    if (s >= 500) throw new PspExceptions.Unavailable("HTTP " + s);
-                    throw new PspExceptions.Rejected("HTTP " + s + ": " + text);
-                }));
-    }
-
-    /** Consulta pela referência original (o payment intent): a base da reconciliação. */
-    public List<PspCharge> chargesByReference(String reference) {
-        return call(() -> query("/v1/charges?reference=" + reference, new TypeReference<List<PspCharge>>() {}));
-    }
-
-    public List<PspCharge> allCharges() {
-        return call(() -> query("/v1/charges", new TypeReference<List<PspCharge>>() {}));
-    }
-
-    public List<PspRefund> allRefunds() {
-        return call(() -> query("/v1/refunds", new TypeReference<List<PspRefund>>() {}));
     }
 
     public Map<String, Object> adminSettings() {

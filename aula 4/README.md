@@ -29,6 +29,7 @@ frontend fora do Docker; os testes precisam de Java 21).
 | Grafana (dashboard TechShop, sem login) | http://localhost:3004 |
 | Prometheus | http://localhost:9194 |
 | Jaeger | http://localhost:16694 |
+| Flagsmith (rollout do PSP) | http://localhost:8096 (`professor@techshop.local` / `Aula04-Lab!2026`) |
 | PostgreSQL | `localhost:5442` (techshop / techshop) |
 | Kafka (host) | `localhost:9192` |
 
@@ -69,6 +70,7 @@ Um `Makefile` com os mesmos alvos existe para quem usa WSL/Git Bash.
 | 09 | Saga orquestrada | queda do orquestrador → retomada pelo estado salvo |
 | 10 | Saga coreografada | mesma compra por eventos; comparação |
 | 11 | Reconciliação | timeout → reserva expira → Rafa compra → estorno com timeout → consistência |
+| 12 | ACL + Flagsmith | segundo PSP (NovaPay) com outro contrato atrás de uma camada anticorrupção; rollout por % no Flagsmith; retry em outro PSP → provedor fixo no intent |
 
 Cada um tem botão **Preparar** na aba Cenários. Roteiro completo (15 min, 30 min, 2 h): [docs/12-roteiro-professor.md](docs/12-roteiro-professor.md).
 
@@ -76,6 +78,8 @@ Cada um tem botão **Preparar** na aba Cenários. Roteiro completo (15 min, 30 m
 
 * **Laboratório:** loja (produto, estoque, Lia e Rafa, Comprar, Pagar novamente, Estornar, Compras simultâneas, saga),
   arquitetura que acende com os eventos reais, painel de falhas e linha do tempo com correlationId/orderId/eventId.
+* **ACL · PSPs:** porcentagem do NovaPay no Flagsmith, kill switch, roteamento fixo × vulnerável, Flagsmith fora do ar,
+  contrato PayFlow × NovaPay lado a lado e tentativas por provedor.
 * **Cenários**, **Financeiro** (saldos, cobranças do PSP, estornos, ledger, pendências, divergências, reconciliação),
   **Eventos & Kafka** (outbox, tópicos, groups, lag, DLT, webhooks), **Sagas**, **Inspetor de dados** (TechShop e PSP,
   somente leitura), **Mobile & Flags** e **Release train**.
@@ -85,11 +89,11 @@ As simulações de falha só existem com `LAB_ENABLED=true` (perfil local); sem 
 ## Testes
 
 ```powershell
-.\scripts\run-tests.ps1           # 32 testes: unidade, concorrência, idempotência, integração
+.\scripts\run-tests.ps1           # 43 testes: unidade, concorrência, idempotência, integração
 ```
 
 JUnit 5 + Testcontainers (PostgreSQL 17 e Kafka 3.9 reais) + um PSP em memória com falhas programáveis. Última execução:
-32/32 aprovados, três execuções seguidas sem falhas intermitentes.
+43/43 aprovados (inclui os 11 da ACL com dois PSPs).
 
 ## Estrutura
 
@@ -97,7 +101,8 @@ JUnit 5 + Testcontainers (PostgreSQL 17 e Kafka 3.9 reais) + um PSP em memória 
 aula 4/
 ├─ backend/            Spring Boot 3.5 · Java 21 · monólito modular (checkout, orders, inventory, payments,
 │                      wallet, ledger, events, saga, reconciliation, flags, mobile, lab, observability)
-├─ fake-psp/           PSP simulado com banco próprio, idempotência e webhooks assinados
+├─ fake-psp/           dois PSPs simulados (PayFlow /v1 e NovaPay /novapay/v2) com banco próprio,
+│                      idempotência e webhooks assinados
 ├─ frontend/           React 19 + TypeScript + Vite + Tailwind 4 (servido por nginx)
 ├─ observability/      Prometheus, datasources e dashboard do Grafana
 ├─ devops/             Jenkinsfile, Tekton, Kubernetes (Kustomize), Argo CD, kind
@@ -114,16 +119,20 @@ aula 4/
 5. [Webhooks](docs/05-webhooks.md) · 6. [Outbox e Kafka](docs/06-outbox-e-kafka.md) · 7. [Carteira e ledger](docs/07-carteira-e-ledger.md) ·
 8. [Sagas](docs/08-sagas.md) · 9. [Reconciliação](docs/09-reconciliacao.md) · 10. [Observabilidade](docs/10-observabilidade.md) ·
 11. [DevOps, flags e release train](docs/11-devops-flags-release.md) · 12. [Roteiro do professor](docs/12-roteiro-professor.md) ·
+13. [ACL com dois PSPs e Flagsmith](docs/13-acl-e-flagsmith.md) ·
 [ADRs](docs/adr/) · [Progresso](PROGRESS.md)
 
 ## Recursos
 
-Medido com tudo rodando: ~1,7 GB de memória para os 10 containers (Kafka ~570 MB, backend ~300 MB, Kafka UI ~280 MB).
-Limites somados no Compose: ~4,5 GB. A demo kind opcional acrescenta ~1,9 GB enquanto estiver ativa.
+Medido com tudo rodando: ~1,8 GB de memória para os 12 containers (Kafka ~370–570 MB, Kafka UI ~300 MB,
+Flagsmith ~300 MB + banco ~55 MB, backend ~290 MB). Limites somados no Compose: ~5,4 GB. A demo kind opcional acrescenta ~1,9 GB enquanto estiver ativa.
 
 ## Limitações conhecidas
 
 * O fake-psp é um simulador: não há cartão, antifraude nem arquivos de liquidação; a reconciliação consulta a API.
+  PayFlow e NovaPay rodam no mesmo processo e compartilham o painel de falhas.
+* O Flagsmith só existe no Compose. Na demo kind o backend roda sem ele e usa o provedor padrão (PayFlow).
+  O backend chama a API REST do Flagsmith a cada pagamento; em produção, prefira o SDK com avaliação local.
 * Uma réplica do backend no Compose (o código suporta mais: `SKIP LOCKED` na outbox e consumidores idempotentes).
 * Sem autenticação: é um laboratório local. Segredos de exemplo estão em claro no Compose e nos manifests.
 * Tabelas de idempotência e `processed_events` não têm expurgo.

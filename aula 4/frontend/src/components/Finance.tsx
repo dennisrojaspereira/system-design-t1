@@ -1,6 +1,7 @@
 import { post } from '../api'
 import { usePoll } from '../hooks'
 import { Button, Card, Mono, Stat, Status, Table, cx, money, short, time } from './ui'
+import { ProviderBadge } from './AclPanel'
 
 export default function Finance() {
   const { data: d, refresh } = usePoll<any>('/api/finance/summary', 2000)
@@ -47,9 +48,10 @@ export default function Finance() {
         </Card>
       )}
 
-      <Card className="col-span-12 xl:col-span-6" title="Cobranças realizadas pelo PSP" subtitle="Fonte: fake-psp (banco próprio)">
+      <Card className="col-span-12 xl:col-span-6" title="Cobranças realizadas nos PSPs" subtitle="PayFlow + NovaPay, já traduzidas pela ACL (fonte: banco próprio do fake-psp)">
         <Table rows={[...d.pspCharges].reverse()} rowClass={r => byRef[r.reference] > 1 ? 'bg-rose-500/10' : undefined} columns={[
           { key: 'createdAt', label: 'Hora', render: r => <Mono>{r.createdAt?.slice(11, 19)}</Mono> },
+          { key: 'provider', label: 'PSP', render: r => <ProviderBadge provider={r.provider} /> },
           { key: 'id', label: 'Cobrança', render: r => <Mono>{r.id}</Mono> },
           { key: 'customer', label: 'Cliente' },
           { key: 'amountCents', label: 'Valor', render: r => money(r.amountCents) },

@@ -8,7 +8,8 @@ import br.com.technapratica.techshop.payments.IntentRepository;
 import br.com.technapratica.techshop.payments.PaymentIntent;
 import br.com.technapratica.techshop.payments.PaymentStatus;
 import br.com.technapratica.techshop.payments.PaymentsService;
-import br.com.technapratica.techshop.payments.PspClient;
+import br.com.technapratica.techshop.payments.acl.GatewayCharge;
+import br.com.technapratica.techshop.payments.acl.PaymentGateway;
 import br.com.technapratica.techshop.payments.Refund;
 import br.com.technapratica.techshop.shared.Money;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,7 +37,7 @@ import java.util.stream.Collectors;
 @Service
 public class ReconciliationService {
     private final JdbcTemplate jdbc;
-    private final PspClient psp;
+    private final PaymentGateway psp;
     private final IntentRepository intents;
     private final PaymentsService payments;
     private final LabSettings settings;
@@ -45,7 +46,7 @@ public class ReconciliationService {
     private final boolean jobs;
     private final ReentrantLock lock = new ReentrantLock();
 
-    public ReconciliationService(JdbcTemplate jdbc, PspClient psp, IntentRepository intents, PaymentsService payments,
+    public ReconciliationService(JdbcTemplate jdbc, PaymentGateway psp, IntentRepository intents, PaymentsService payments,
                                  LabSettings settings, Timeline timeline, LabMetrics metrics, @Value("${techshop.jobs.enabled}") boolean jobs) {
         this.jdbc = jdbc;
         this.psp = psp;
@@ -73,24 +74,26 @@ public class ReconciliationService {
             if (quiet && open.isEmpty() && pendingRefunds.isEmpty() && !hasUnknownCharges(minAgeSeconds)) return Map.of("status", "IDLE");
 
             jdbc.update("insert into reconciliation_runs(id, trigger, status) values (?,?, 'RUNNING')", runId, trigger);
-            timeline.event("RECONCILIATION", "reconciliation").flow("reconciliation>psp")
+            timeline.event("RECONCILIATION", "reconciliation").flow("reconciliation>acl>psp")
                     .title("Reconciliação iniciada (" + trigger + ")")
                     .detail(open.size() + " pagamento(s) com resultado desconhecido · " + pendingRefunds.size() + " estorno(s) pendente(s)").emit();
 
             // 1. Pagamentos com resultado desconhecido → pergunta ao PSP pela referência original
             for (PaymentIntent in : open) {
                 checked[0]++;
-                List<PspClient.PspCharge> charges = psp.chargesByReference(in.id().toString());
-                List<PspClient.PspCharge> approved = charges.stream().filter(c -> "APPROVED".equals(c.status())).toList();
+                List<GatewayCharge> charges = psp.chargesByReference(in.id().toString());
+                List<GatewayCharge> approved = charges.stream().filter(c -> "APPROVED".equals(c.status())).toList();
                 if (!approved.isEmpty()) {
-                    PspClient.PspCharge ch = approved.get(0);
+                    GatewayCharge ch = approved.get(0);
                     finding(runId, findings, "CHARGE_FOUND", in.id().toString(), ch.id(), ch.amountCents(), "CONFIRMAR_PAGAMENTO",
-                            "O PSP cobrou " + Money.format(ch.amountCents()) + " e nós não sabíamos (resposta e webhook perdidos)");
-                    timeline.event("RECONCILIATION", "reconciliation").flow("reconciliation>psp>payments").order(in.orderId()).warn()
+                            "O " + psp.displayName(ch.provider()) + " cobrou " + Money.format(ch.amountCents()) + " e nós não sabíamos (resposta e webhook perdidos)");
+                    timeline.event("RECONCILIATION", "reconciliation").flow("reconciliation>acl>psp>payments").order(in.orderId()).warn()
                             .title("Reconciliador descobriu a cobrança " + ch.id())
                             .detail("Intent estava " + in.status() + "; o PSP diz APPROVED. Registrando o fato.").emit();
                     payments.confirmCharge(in.id(), ch.id(), "reconciliação");
-                } else if (charges.stream().anyMatch(c -> "DECLINED".equals(c.status()))) {
+                } else if (charges.stream().anyMatch(c -> !c.approved() && !GatewayCharge.DECLINED.equals(c.status()))) {
+                    continue;   // provedor ainda processando: espera a próxima execução
+                } else if (charges.stream().anyMatch(c -> GatewayCharge.DECLINED.equals(c.status()))) {
                     finding(runId, findings, "CHARGE_DECLINED", in.id().toString(), null, in.amountCents(), "FALHAR_PAGAMENTO",
                             "O PSP recusou a cobrança");
                     payments.failCharge(in.id(), "RECUSADO_PELO_PSP", "reconciliação");
@@ -106,7 +109,7 @@ public class ReconciliationService {
 
             // 2. Cobranças aprovadas que não correspondem ao pagamento registrado (cobrança duplicada)
             Map<String, PaymentIntent> byRef = intents.all().stream().collect(Collectors.toMap(i -> i.id().toString(), i -> i));
-            for (PspClient.PspCharge ch : psp.allCharges()) {
+            for (GatewayCharge ch : psp.allCharges()) {
                 if (!"APPROVED".equals(ch.status())) continue;
                 PaymentIntent in = byRef.get(ch.reference());
                 if (in == null || !PaymentStatus.PAID.contains(in.status()) || ch.id().equals(in.pspChargeId())) continue;
@@ -115,11 +118,12 @@ public class ReconciliationService {
                 checked[0]++;
                 metrics.duplicateCharge();
                 finding(runId, findings, "DUPLICATE_CHARGE", in.id().toString(), ch.id(), ch.amountCents(), "ESTORNAR",
-                        "Segunda cobrança aprovada para o mesmo pedido");
-                timeline.event("DUPLICATE_CHARGE", "reconciliation").flow("reconciliation>psp>payments").order(in.orderId()).error()
+                        "Segunda cobrança aprovada para o mesmo pedido (" + psp.displayName(ch.provider()) + ")");
+                timeline.event("DUPLICATE_CHARGE", "reconciliation").flow("reconciliation>acl>psp>payments").order(in.orderId()).error()
                         .title("Cobrança duplicada encontrada: " + ch.id())
-                        .detail("O pedido já estava pago com " + in.pspChargeId() + ". Registrando no ledger e estornando.").emit();
-                payments.registerExtraCharge(in.id(), ch.id(), ch.amountCents(), "reconciliação");
+                        .detail("O pedido já estava pago com " + in.pspChargeId() + " (" + psp.displayName(in.pspProvider())
+                                + "); esta cobrança está no " + psp.displayName(ch.provider()) + ". Registrando no ledger e estornando nela.").emit();
+                payments.registerExtraCharge(in.id(), ch.id(), ch.amountCents(), "reconciliação", ch.provider());
             }
 
             // 3. Estornos pendentes → reenvia com a mesma chave
@@ -127,7 +131,7 @@ public class ReconciliationService {
                 checked[0]++;
                 finding(runId, findings, "REFUND_PENDING", r.intentId().toString(), r.chargeId(), r.amountCents(), "REENVIAR_ESTORNO",
                         "Reenviando com a chave " + r.pspIdempotencyKey());
-                timeline.event("RECONCILIATION", "reconciliation").flow("reconciliation>psp").order(r.orderId())
+                timeline.event("RECONCILIATION", "reconciliation").flow("reconciliation>acl>psp").order(r.orderId())
                         .title("Reenviando estorno pendente").detail("Mesma Idempotency-Key " + r.pspIdempotencyKey() + ": o PSP não estorna duas vezes").emit();
                 payments.executeRefund(r);
             }
@@ -154,7 +158,7 @@ public class ReconciliationService {
     private boolean hasUnknownCharges(int minAge) {
         try {
             Map<String, PaymentIntent> byRef = intents.all().stream().collect(Collectors.toMap(i -> i.id().toString(), i -> i));
-            for (PspClient.PspCharge ch : psp.allCharges()) {
+            for (GatewayCharge ch : psp.allCharges()) {
                 if (!"APPROVED".equals(ch.status())) continue;
                 PaymentIntent in = byRef.get(ch.reference());
                 if (in != null && PaymentStatus.PAID.contains(in.status()) && !ch.id().equals(in.pspChargeId())
@@ -183,7 +187,7 @@ public class ReconciliationService {
         Map<String, Long> pspNet = new HashMap<>();
         Map<String, String> pspCharges = new HashMap<>();
         Map<String, String> chargeRef = new HashMap<>();
-        for (PspClient.PspCharge ch : psp.allCharges()) {
+        for (GatewayCharge ch : psp.allCharges()) {
             if (!"APPROVED".equals(ch.status())) continue;
             pspNet.merge(ch.reference(), ch.amountCents() - ch.refundedCents(), Long::sum);
             pspCharges.merge(ch.reference(), ch.id(), (a, b) -> a + ", " + b);

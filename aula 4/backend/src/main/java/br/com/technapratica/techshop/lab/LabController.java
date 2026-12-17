@@ -6,7 +6,9 @@ import br.com.technapratica.techshop.events.OutboxWorker;
 import br.com.technapratica.techshop.flags.FeatureFlagService;
 import br.com.technapratica.techshop.inventory.InventoryService;
 import br.com.technapratica.techshop.inventory.RaceGate;
+import br.com.technapratica.techshop.flags.FlagsmithClient;
 import br.com.technapratica.techshop.payments.PspClient;
+import br.com.technapratica.techshop.payments.acl.PspRouter;
 import br.com.technapratica.techshop.saga.Orchestrator;
 import br.com.technapratica.techshop.saga.SagaStore;
 import br.com.technapratica.techshop.shared.Correlation;
@@ -68,10 +70,13 @@ public class LabController {
     private final ObjectMapper om;
     private final String ciReportsDir;
     private final ExecutorService pool = Executors.newFixedThreadPool(8);
+    private final PspRouter router;
+    private final FlagsmithClient flagsmith;
 
     public LabController(LabSettings settings, Timeline timeline, LabResetService reset, JdbcTemplate jdbc, CheckoutService checkout,
                          RaceGate race, InventoryService inventory, OutboxWorker outbox, KafkaOps kafka, Orchestrator orchestrator,
                          SagaStore sagas, PspClient psp, WalletService wallets, FeatureFlagService flags, ObjectMapper om,
+                         PspRouter router, FlagsmithClient flagsmith,
                          @Value("${techshop.ci-reports-dir}") String ciReportsDir) {
         this.settings = settings;
         this.timeline = timeline;
@@ -89,6 +94,8 @@ public class LabController {
         this.flags = flags;
         this.om = om;
         this.ciReportsDir = ciReportsDir;
+        this.router = router;
+        this.flagsmith = flagsmith;
     }
 
     // ---------------- estado geral ----------------
@@ -105,7 +112,7 @@ public class LabController {
         m.put("outbox", Map.of("pending", outbox.pending(), "worker", settings.get(S.OUTBOX_WORKER)));
         m.put("orders", jdbc.queryForList("""
                 select o.id, o.customer_id, o.sku, o.amount_cents, o.status, o.cancel_reason, o.saga_mode, o.checkout_version,
-                       o.correlation_id, o.created_at, i.id as intent_id, i.status as payment_status, i.psp_charge_id,
+                       o.correlation_id, o.created_at, i.id as intent_id, i.status as payment_status, i.psp_charge_id, i.psp_provider,
                        (select count(*) from payment_attempts a where a.intent_id = i.id) as attempts,
                        (select r.status from inventory_reservations r where r.order_id = o.id order by r.created_at desc limit 1) as reservation_status,
                        (select r.expires_at from inventory_reservations r where r.order_id = o.id order by r.created_at desc limit 1) as reservation_expires_at,
@@ -161,7 +168,10 @@ public class LabController {
         Scenarios.Scenario s = Scenarios.ALL.get(id);
         if (s == null) throw new IllegalArgumentException("Cenário desconhecido: " + id);
         reset.reset(true);
-        s.settings().forEach(settings::set);
+        s.settings().forEach((k, v) -> {
+            if (k.equals(Scenarios.NOVAPAY_PERCENT)) setRouting(Map.of("percent", Double.parseDouble(v), "enabled", true));
+            else settings.set(k, v);
+        });
         if (!s.psp().isEmpty()) psp.updateAdminSettings(s.psp());
         timeline.event("SCENARIO", "checkout").warn().title(s.lab() + " · " + s.title())
                 .detail(s.summary()).emit();
@@ -335,6 +345,37 @@ public class LabController {
         Map<String, Object> r = psp.updateAdminSettings(changes);
         timeline.event("PSP_FAULT", "psp").warn().title("Comportamento do fake-psp alterado").detail(changes.toString()).emit();
         return r;
+    }
+
+    // ---------------- ACL de pagamentos: roteamento entre PSPs pelo Flagsmith ----------------
+    @GetMapping("/psp-routing")
+    public Map<String, Object> routing() {
+        Map<String, Object> m = new LinkedHashMap<>(router.status());
+        m.put("intents", jdbc.queryForList("""
+                select coalesce(psp_provider, '—') as provider, count(*) as intents,
+                       count(*) filter (where status in ('SUCCEEDED','REFUND_PENDING','REFUNDED')) as paid
+                from payment_intents group by 1 order by 1
+                """));
+        m.put("attempts", jdbc.queryForList("""
+                select a.attempt_no, a.psp_provider, a.routing_source, a.status, a.psp_idempotency_key, a.psp_charge_id, i.customer_id, a.created_at
+                from payment_attempts a join payment_intents i on i.id = a.intent_id order by a.created_at desc limit 12
+                """));
+        return m;
+    }
+
+    /** Body: {"percent": 0..100, "enabled": true|false}. Muda a flag psp_provider no Flagsmith (API admin). */
+    @PutMapping("/psp-routing")
+    public Map<String, Object> setRouting(@RequestBody Map<String, Object> body) {
+        Double pct = body.get("percent") == null ? null : ((Number) body.get("percent")).doubleValue();
+        Boolean on = body.get("enabled") == null ? null : (Boolean) body.get("enabled");
+        FlagsmithClient.Rollout r = flagsmith.setRollout(pct, on);
+        timeline.event("FLAG_CHANGED", "flags").flow("flagsmith>acl>payments").warn()
+                .title("Flagsmith: psp_provider " + (r.enabled() ? Math.round(r.percent()) + "% NovaPay" : "DESLIGADA (todos no PayFlow)"))
+                .detail("Novos pagamentos seguem o rollout. Pagamentos já iniciados continuam no PSP gravado no intent"
+                        + (settings.bool(S.PSP_STICKY) ? "." : " — exceto agora, com o roteamento NÃO fixado (modo vulnerável)."))
+                .emit();
+        timeline.broadcastSignal("routing");
+        return routing();
     }
 
     @GetMapping("/psp/tables/{name}")

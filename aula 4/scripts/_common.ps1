@@ -11,6 +11,7 @@ $script:Urls = [ordered]@{
     'Grafana'               = 'http://localhost:3004'
     'Prometheus'            = 'http://localhost:9194'
     'Jaeger'                = 'http://localhost:16694'
+    'Flagsmith'             = 'http://localhost:8096/health'
 }
 $script:Api = 'http://localhost:8084'
 
@@ -61,6 +62,7 @@ function Show-Urls {
     Write-Host '  Grafana                   http://localhost:3004  (anônimo, dashboard TechShop)'
     Write-Host '  Prometheus                http://localhost:9194'
     Write-Host '  Jaeger                    http://localhost:16694'
+    Write-Host '  Flagsmith                 http://localhost:8096  (professor@techshop.local / Aula04-Lab!2026)'
     Write-Host '  PostgreSQL                localhost:5442  (techshop / techshop)'
     Write-Host '  Kafka (host)              localhost:9192'
     Write-Host ''

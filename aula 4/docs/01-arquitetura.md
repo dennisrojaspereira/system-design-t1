@@ -10,7 +10,8 @@ mostra nasce dessa história.
  navegador ──► frontend (nginx :8094) ──► backend :8084 (monólito modular, Spring Boot 3.5 / Java 21)
                                              │   ├─ PostgreSQL techshop :5442 (estado, outbox, ledger, sagas)
                                              │   ├─ Kafka KRaft :9192 (7 tópicos + DLT, 6 consumer groups)
-                                             │   └─ HTTP ─► fake-psp :8085 (PostgreSQL próprio) ─► webhook assinado
+                                             │   ├─ HTTP ─► ACL ─► fake-psp :8085: PayFlow /v1 e NovaPay /novapay/v2 (PostgreSQL próprio) ─► webhooks assinados
+                                             │   └─ HTTP ─► Flagsmith :8096 (flag psp_provider: % de clientes no NovaPay)
                                              └─ /actuator/prometheus ─► Prometheus :9194 ─► Grafana :3004
                                                 OTLP ─► Jaeger :16694
 ```
@@ -23,11 +24,13 @@ C4Context
   Person(cliente, "Cliente", "Lia, Rafa, apps 1.4 e 2.1")
   Person(prof, "Professor", "Conduz o laboratório e injeta falhas")
   System(techshop, "TechShop Checkout", "Pedidos, estoque, pagamentos, carteira, ledger")
-  System_Ext(psp, "PSP", "Provedor de pagamentos (aqui: fake-psp)")
+  System_Ext(psp, "PSPs", "PayFlow e NovaPay, contratos diferentes (aqui: fake-psp)")
+  System_Ext(fs, "Flagsmith", "Feature flags: qual PSP atende cada cliente")
   Rel(cliente, techshop, "Compra, paga, pede estorno", "HTTPS")
   Rel(prof, techshop, "Interface do laboratório", "HTTPS")
   Rel(techshop, psp, "Cobra e estorna com Idempotency-Key", "HTTPS")
   Rel(psp, techshop, "Webhook assinado (HMAC)", "HTTPS")
+  Rel(techshop, fs, "Avalia psp_provider por cliente", "HTTPS")
 ```
 
 ## C2 · Containers
@@ -40,7 +43,8 @@ C4Container
   Container(api, "Backend", "Spring Boot 3.5, Java 21", "Monólito modular")
   ContainerDb(db, "PostgreSQL techshop", "PostgreSQL 17", "Estado + outbox + ledger + sagas")
   ContainerQueue(kafka, "Kafka", "Apache Kafka 3.9 KRaft", "Eventos de domínio")
-  Container_Ext(psp, "fake-psp", "Spring Boot", "Simula PSP com falhas")
+  Container_Ext(psp, "fake-psp", "Spring Boot", "Simula os PSPs PayFlow (/v1) e NovaPay (/novapay/v2) com falhas")
+  Container_Ext(fs, "Flagsmith", "Flagsmith 2.170 + PostgreSQL", "Rollout do NovaPay por porcentagem")
   ContainerDb_Ext(pspdb, "PostgreSQL psp", "PostgreSQL 17", "Cobranças do PSP")
   Container(obs, "Observabilidade", "Prometheus, Grafana, Jaeger")
   Rel(cliente, ui, "Usa")
@@ -50,6 +54,7 @@ C4Container
   Rel(api, psp, "Cobrança/estorno")
   Rel(psp, api, "Webhook")
   Rel(psp, pspdb, "JDBC")
+  Rel(api, fs, "Flag psp_provider")
   Rel(obs, api, "scrape / OTLP")
 ```
 
@@ -63,6 +68,7 @@ flowchart LR
     saga[saga<br/>orquestrador + roteamento]
     inventory[inventory<br/>reserva NAIVE/ATOMIC/OPTIMISTIC/PESSIMISTIC, TTL]
     payments[payments<br/>intent, tentativas, webhook, estorno]
+    acl[payments/acl<br/>PayFlow e NovaPay atrás de uma porta, roteador Flagsmith]
     wallet[wallet<br/>bloqueio condicional]
     ledger[ledger<br/>partidas dobradas imutáveis]
     events[events<br/>outbox, worker, consumidores, DLT]
@@ -74,6 +80,8 @@ flowchart LR
   checkout --> saga --> inventory
   saga --> payments --> wallet
   payments -. PaymentSignals .-> saga
+  payments --> acl
+  recon --> acl
   payments --> events
   events --> ledger --> wallet
   events --> notif

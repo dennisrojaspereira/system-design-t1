@@ -7,7 +7,9 @@ const NODES: Record<string, { x: number; y: number; label: string; sub: string; 
   checkout: { x: 40, y: 30, label: 'Checkout', sub: 'orders · saga' },
   inventory: { x: 40, y: 175, label: 'Inventory', sub: 'reserva · TTL' },
   payments: { x: 290, y: 175, label: 'Payments', sub: 'intent · webhook' },
-  psp: { x: 560, y: 175, label: 'Fake PSP', sub: 'fronteira externa', external: true },
+  acl: { x: 560, y: 175, label: 'ACL', sub: 'tradução de contratos' },
+  psp: { x: 800, y: 175, label: 'PSPs', sub: 'PayFlow · NovaPay', external: true },
+  flagsmith: { x: 800, y: 30, label: 'Flagsmith', sub: 'psp_provider · rollout %', external: true },
   postgres: { x: 165, y: 320, label: 'PostgreSQL', sub: 'techshop', kind: 'db' },
   outbox: { x: 290, y: 30, label: 'Outbox', sub: 'worker', kind: 'db' },
   kafka: { x: 560, y: 30, label: 'Kafka', sub: '7 tópicos · DLT', kind: 'queue' },
@@ -18,9 +20,9 @@ const W = 190, H = 70
 
 const EDGES: [string, string][] = [
   ['checkout', 'inventory'], ['checkout', 'payments'], ['checkout', 'postgres'], ['checkout', 'outbox'],
-  ['inventory', 'postgres'], ['payments', 'postgres'], ['payments', 'psp'], ['payments', 'outbox'],
+  ['inventory', 'postgres'], ['payments', 'postgres'], ['payments', 'acl'], ['acl', 'psp'], ['acl', 'flagsmith'], ['payments', 'outbox'],
   ['outbox', 'kafka'], ['postgres', 'outbox'], ['kafka', 'ledger'], ['kafka', 'inventory'], ['kafka', 'payments'],
-  ['kafka', 'checkout'], ['ledger', 'postgres'], ['payments', 'ledger'], ['reconciliation', 'psp'], ['reconciliation', 'payments'],
+  ['kafka', 'checkout'], ['ledger', 'postgres'], ['payments', 'ledger'], ['reconciliation', 'acl'], ['reconciliation', 'payments'],
 ]
 
 const COMPONENT_ALIAS: Record<string, string> = { wallet: 'ledger' }
@@ -58,7 +60,7 @@ export default function Architecture({ last }: { last: TimelineEvent | null }) {
   const lit = (at?: number) => (at ? Math.max(0, 1 - (now - at) / 2200) : 0)
 
   return (
-    <svg viewBox="0 0 800 510" className="h-full w-full">
+    <svg viewBox="0 0 1010 510" className="h-full w-full">
       <defs>
         <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
           <feGaussianBlur stdDeviation="6" result="b" />
@@ -66,9 +68,10 @@ export default function Architecture({ last }: { last: TimelineEvent | null }) {
         </filter>
       </defs>
       {/* fronteira do monólito */}
-      <rect x="20" y="10" width="520" height="400" rx="18" fill="none" stroke="#234181" strokeDasharray="6 6" />
-      <text x="34" y="404" fill="#4f6aa8" fontSize="12" fontWeight="600">monólito modular · uma transação local por vez</text>
-      <rect x="548" y="160" width="210" height="100" rx="16" fill="none" stroke="#7c3aed55" strokeDasharray="4 4" />
+      <rect x="20" y="10" width="760" height="400" rx="18" fill="none" stroke="#234181" strokeDasharray="6 6" />
+      <text x="34" y="404" fill="#4f6aa8" fontSize="12" fontWeight="600">TechShop · monólito modular · uma transação local por vez</text>
+      <rect x="788" y="15" width="210" height="245" rx="16" fill="none" stroke="#7c3aed55" strokeDasharray="4 4" />
+      <text x="800" y="278" fill="#7c3aed" fontSize="11" fontWeight="600">serviços externos</text>
 
       {EDGES.map(([a, b]) => {
         const A = NODES[a], B = NODES[b]
