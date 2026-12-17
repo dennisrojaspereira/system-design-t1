@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1   # pode escalar: outbox usa FOR UPDATE SKIP LOCKED e os consumidores deduplicam por eventId
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: backend } }
+  template:
+    metadata:
+      labels: { app: backend }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/path: /actuator/prometheus, prometheus.io/port: "8080" }
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: backend
+          image: techshop-backend
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: techshop-config } }]
+          env:
+            - { name: DB_USER, valueFrom: { secretKeyRef: { name: techshop-secrets, key: DB_USER } } }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: techshop-secrets, key: DB_PASSWORD } } }
+            - { name: PSP_WEBHOOK_SECRET, valueFrom: { secretKeyRef: { name: techshop-secrets, key: PSP_WEBHOOK_SECRET } } }
+          ports: [{ containerPort: 8080 }]
+          startupProbe: { httpGet: { path: /actuator/health/liveness, port: 8080 }, periodSeconds: 5, failureThreshold: 30 }
+          readinessProbe: { httpGet: { path: /actuator/health/readiness, port: 8080 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /actuator/health/liveness, port: 8080 }, periodSeconds: 10 }
+          resources: { requests: { cpu: 200m, memory: 512Mi }, limits: { memory: 768Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector: { app: backend }
+  ports: [{ port: 8080 }]

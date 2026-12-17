@@ -1,0 +1,11 @@
+# Overlay do cluster kind local. O Argo CD aponta para este diretório (GitOps).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target: { kind: ConfigMap, name: techshop-config }
+    patch: |-
+      - op: replace
+        path: /data/LAB_ENABLED
+        value: "true"

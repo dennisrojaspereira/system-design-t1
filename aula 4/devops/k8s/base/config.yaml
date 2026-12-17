@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: techshop-config
+data:
+  KAFKA_BOOTSTRAP: kafka:9092
+  PSP_URL: http://fake-psp:8080
+  DB_URL: jdbc:postgresql://postgres:5432/techshop
+  PSP_DB_URL: jdbc:postgresql://postgres:5432/psp
+  # Simulações de falha: só no ambiente local de demonstração. Em produção ficaria "false".
+  LAB_ENABLED: "true"
+  TRACING_ENABLED: "false"
+  LOG_FORMAT: ecs
+---
+# Valores de laboratório. Em um cluster real viriam de um Secret gerenciado (Sealed Secrets, External Secrets).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: techshop-secrets
+type: Opaque
+stringData:
+  DB_USER: techshop
+  DB_PASSWORD: techshop
+  PSP_WEBHOOK_SECRET: whsec_techshop_lab_local

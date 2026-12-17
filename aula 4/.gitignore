@@ -1,0 +1,12 @@
+.gradle/
+build/
+**/build/
+node_modules/
+frontend/dist/
+ci-reports/*.json
+ci-reports/*.log
+ci-reports/*.txt
+!ci-reports/.gitkeep
+*.log
+.idea/
+.vscode/

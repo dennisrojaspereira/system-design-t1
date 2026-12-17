@@ -1,0 +1,53 @@
+# Exemplo didático de pipeline Tekton (Kubernetes-native CI). Não é aplicado pelo laboratório.
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: gradle-test
+spec:
+  params:
+    - name: tasks
+      type: string
+  workspaces:
+    - name: source
+  steps:
+    - name: gradle
+      image: gradle:8.14.3-jdk21
+      workingDir: $(workspaces.source.path)
+      script: |
+        ./gradlew $(params.tasks) --no-daemon
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: techshop-ci
+spec:
+  params:
+    - name: revision
+      default: main
+  workspaces:
+    - name: shared
+  tasks:
+    - name: clone
+      taskRef: { resolver: hub, params: [{ name: name, value: git-clone }, { name: version, value: "0.9" }] }
+      workspaces: [{ name: output, workspace: shared }]
+      params:
+        - { name: url, value: "https://git.local/techshop/system-design-t1.git" }
+        - { name: revision, value: $(params.revision) }
+    - name: unit
+      runAfter: [clone]
+      taskRef: { name: gradle-test }
+      params: [{ name: tasks, value: ":backend:test :fake-psp:test" }]
+      workspaces: [{ name: source, workspace: shared }]
+    - name: concurrency-and-idempotency
+      runAfter: [clone]
+      taskRef: { name: gradle-test }
+      params: [{ name: tasks, value: ":backend:concurrencyTest :backend:idempotencyTest" }]
+      workspaces: [{ name: source, workspace: shared }]
+    - name: build-backend-image
+      runAfter: [unit, concurrency-and-idempotency]
+      taskRef: { resolver: hub, params: [{ name: name, value: kaniko }, { name: version, value: "0.7" }] }
+      workspaces: [{ name: source, workspace: shared }]
+      params:
+        - { name: IMAGE, value: "registry.local:5000/techshop/backend:$(params.revision)" }
+        - { name: DOCKERFILE, value: ./Dockerfile.java }
+        - { name: EXTRA_ARGS, value: ["--build-arg=MODULE=backend"] }

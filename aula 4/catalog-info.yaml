@@ -1,0 +1,113 @@
+# Backstage: catálogo de serviços. Cada módulo do monólito é um componente; fronteiras explícitas viram APIs.
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: techshop-checkout
+  description: Checkout, pagamentos e carteira digital da TechShop (Aula 04 · System Design na Prática)
+spec:
+  owner: team-checkout
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: techshop-backend
+  description: Monólito modular (checkout, orders, inventory, payments, wallet, ledger, notifications, reconciliation)
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+    prometheus.io/rule: techshop_payments_pending
+  links:
+    - { url: http://localhost:3004/d/techshop-aula04, title: Dashboard Grafana }
+    - { url: http://localhost:16694, title: Jaeger }
+spec:
+  type: service
+  lifecycle: experimental
+  owner: team-checkout
+  system: techshop-checkout
+  providesApis: [techshop-checkout-api, techshop-mobile-api]
+  consumesApis: [psp-api]
+  dependsOn: [resource:techshop-postgres, resource:techshop-kafka]
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: techshop-lab-ui
+  description: Interface didática do laboratório
+spec:
+  type: website
+  lifecycle: experimental
+  owner: team-checkout
+  system: techshop-checkout
+  consumesApis: [techshop-checkout-api]
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: fake-psp
+  description: Simulador de provedor de pagamentos (fronteira externa, banco próprio)
+spec:
+  type: service
+  lifecycle: experimental
+  owner: team-payments-platform
+  system: techshop-checkout
+  providesApis: [psp-api]
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: techshop-checkout-api
+spec:
+  type: openapi
+  lifecycle: experimental
+  owner: team-checkout
+  system: techshop-checkout
+  definition: |
+    openapi: 3.0.3
+    info: { title: TechShop Checkout, version: "1" }
+    paths:
+      /api/checkout:
+        post:
+          summary: Cria pedido e paga. Requer Idempotency-Key.
+          parameters: [{ in: header, name: Idempotency-Key, required: true, schema: { type: string } }]
+          responses: { "200": { description: pedido }, "409": { description: mesma chave em andamento }, "422": { description: mesma chave com corpo diferente } }
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: techshop-mobile-api
+spec:
+  type: openapi
+  lifecycle: experimental
+  owner: team-checkout
+  system: techshop-checkout
+  definition: |
+    openapi: 3.0.3
+    info: { title: TechShop Mobile, version: "2" }
+    paths:
+      /api/mobile/checkout:
+        post: { summary: "Contrato v1/v2 selecionado por X-App-Version", responses: { "200": { description: ok } } }
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: psp-api
+spec:
+  type: openapi
+  lifecycle: experimental
+  owner: team-payments-platform
+  system: techshop-checkout
+  definition: |
+    openapi: 3.0.3
+    info: { title: PSP, version: "1" }
+    paths:
+      /v1/charges: { post: { summary: Cobrança idempotente por Idempotency-Key, responses: { "200": { description: aprovada }, "402": { description: recusada } } } }
+      /v1/refunds: { post: { summary: Estorno idempotente, responses: { "200": { description: ok } } } }
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata: { name: techshop-postgres }
+spec: { type: database, owner: team-checkout, system: techshop-checkout }
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata: { name: techshop-kafka }
+spec: { type: message-broker, owner: team-platform, system: techshop-checkout }

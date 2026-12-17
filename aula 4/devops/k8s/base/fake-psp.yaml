@@ -1,0 +1,33 @@
+# Fronteira externa simulada. Em produção seria o PSP real, fora do cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fake-psp
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: fake-psp } }
+  template:
+    metadata: { labels: { app: fake-psp } }
+    spec:
+      containers:
+        - name: fake-psp
+          image: techshop-fake-psp
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: DB_URL, valueFrom: { configMapKeyRef: { name: techshop-config, key: PSP_DB_URL } } }
+            - { name: DB_USER, valueFrom: { secretKeyRef: { name: techshop-secrets, key: DB_USER } } }
+            - { name: DB_PASSWORD, valueFrom: { secretKeyRef: { name: techshop-secrets, key: DB_PASSWORD } } }
+            - { name: WEBHOOK_URL, value: "http://backend:8080/webhooks/psp" }
+            - { name: PSP_WEBHOOK_SECRET, valueFrom: { secretKeyRef: { name: techshop-secrets, key: PSP_WEBHOOK_SECRET } } }
+            - { name: TRACING_ENABLED, value: "false" }
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /actuator/health, port: 8080 }, periodSeconds: 5, initialDelaySeconds: 15 }
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 384Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fake-psp
+spec:
+  selector: { app: fake-psp }
+  ports: [{ port: 8080 }]

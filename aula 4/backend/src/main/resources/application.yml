@@ -1,0 +1,110 @@
+spring:
+  application:
+    name: techshop-backend
+  threads:
+    virtual:
+      enabled: false
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5442/techshop}
+    username: ${DB_USER:techshop}
+    password: ${DB_PASSWORD:techshop}
+    hikari:
+      maximum-pool-size: 30
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9192}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: 4000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 6000
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      max-poll-records: 20
+    listener:
+      ack-mode: record
+      observation-enabled: true
+      missing-topics-fatal: false
+    template:
+      observation-enabled: true
+    admin:
+      fail-fast: false
+
+server:
+  port: 8080
+  shutdown: immediate
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        http.client.requests: true
+    tags:
+      application: techshop-backend
+  tracing:
+    enabled: ${TRACING_ENABLED:true}
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: ${OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:}
+  level:
+    org.apache.kafka: WARN
+    org.springframework.kafka: WARN
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: ERROR
+
+techshop:
+  lab:
+    # Endpoints de simulação (falhas, reset, inspetor). Ligados só no perfil local do laboratório.
+    enabled: ${LAB_ENABLED:true}
+  jobs:
+    enabled: ${JOBS_ENABLED:true}
+  kafka:
+    enabled: ${KAFKA_ENABLED:true}
+  psp:
+    base-url: ${PSP_URL:http://localhost:8085}
+    webhook-secret: ${PSP_WEBHOOK_SECRET:whsec_techshop_lab_local}
+    # Segundo provedor (NovaPay), atrás da mesma camada anticorrupção. Mesmo processo fake-psp, outro contrato.
+    novapay-base-url: ${NOVAPAY_URL:${techshop.psp.base-url}/novapay/v2}
+    novapay-webhook-secret: ${NOVAPAY_WEBHOOK_SECRET:nps_techshop_lab_local}
+  # Flagsmith decide qual PSP atende cada cliente (flag multivariada psp_provider). Vazio = desligado (provedor padrão).
+  flagsmith:
+    url: ${FLAGSMITH_URL:}
+    environment-key: ${FLAGSMITH_ENVIRONMENT_KEY:}
+    bootstrap: ${FLAGSMITH_BOOTSTRAP:true}
+    admin-email: ${FLAGSMITH_ADMIN_EMAIL:professor@techshop.local}
+    admin-password: ${FLAGSMITH_ADMIN_PASSWORD:Aula04-Lab!2026}
+  ci-reports-dir: ${CI_REPORTS_DIR:../ci-reports}

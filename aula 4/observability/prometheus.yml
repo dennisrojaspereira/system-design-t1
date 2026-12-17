@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+scrape_configs:
+  - job_name: techshop-backend
+    metrics_path: /actuator/prometheus
+    static_configs: [{ targets: ["backend:8080"] }]
+  - job_name: fake-psp
+    metrics_path: /actuator/prometheus
+    static_configs: [{ targets: ["fake-psp:8080"] }]

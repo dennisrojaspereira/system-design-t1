@@ -1,0 +1,8 @@
+# Cluster kind opcional e separado dos demais (nome sd-aula04). Porta 30094 → interface do laboratório.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: sd-aula04
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - { containerPort: 30094, hostPort: 18094, protocol: TCP }
